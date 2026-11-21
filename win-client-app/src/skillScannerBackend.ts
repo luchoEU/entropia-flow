@@ -167,7 +167,7 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
             if (resumePointer === true && !pointerResumePermitted) throw new Error('Continue is required before resuming pointer input');
             try {
                 const result = await request(action, { point, proofRegion, proof, forbidden, safetyRegion, reference, anchor, delta, park, resumePointer, ...(clickCount === undefined ? {} : { clickCount }) }, operationSignal);
-                if ((result as { ok?: boolean; reason?: string })?.ok === false && (result as { reason?: string }).reason === 'pointer-moved') { pointerInterrupted = true; pointerResumePermitted = false; return result; }
+                if ((result as { ok?: boolean; reason?: string })?.ok === false && ['pointer-moved', 'obstructed'].includes((result as { reason?: string }).reason ?? '')) { pointerInterrupted = true; pointerResumePermitted = false; return result; }
                 if (resumePointer === true) { pointerResumePermitted = false; pointerInterrupted = false; resumed?.(); }
                 return result;
             }
@@ -176,12 +176,16 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
                 throw error;
             }
         };
-        const waitForContinue = async (_args: unknown, operationSignal: AbortSignal) => {
+        const waitForContinue = async (args: unknown, operationSignal: AbortSignal) => {
             if (!pause) throw new Error('Continue is unavailable');
-            if (!pointerInterrupted) throw new Error('Pointer input is not paused');
+            const reason = (args as { reason?: unknown } | null)?.reason;
+            const visualRecovery = reason === 'scroll-stalled' || reason === 'rows-unclear';
+            if (!pointerInterrupted && !visualRecovery) throw new Error('Pointer input is not paused');
             operationSignal.throwIfAborted();
             await pause(); operationSignal.throwIfAborted();
-            pointerResumePermitted = true;
+            await channel.request('primitive-reactivate'); operationSignal.throwIfAborted();
+            if (pointerInterrupted) pointerResumePermitted = true;
+            else { await channel.request('primitive-rearm'); operationSignal.throwIfAborted(); resumed?.(); }
             return {};
         };
         const wait = async (args: unknown, operationSignal: AbortSignal) => {
@@ -231,17 +235,42 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
     }
 }
 
-type ScannerOperationTiming = { action: string; startedAt: string; frameId?: number; durationMs?: number; outcome?: 'ok' | 'error'; parts?: Record<string, number>; observation?: Record<string, unknown> };
+type ScannerOperationTiming = { extractionPart?: string; workflowPhase?: string; action: string; startedAt: string; frameId?: number; durationMs?: number; outcome?: 'ok' | 'error'; parts?: Record<string, number>; observation?: Record<string, unknown> };
+
+function diagnosticRect(value: unknown): { left: number; top: number; right: number; bottom: number } | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const rect = value as Record<string, unknown>;
+    if (!['left', 'top', 'right', 'bottom'].every(key => typeof rect[key] === 'number' && Number.isFinite(rect[key]))) return undefined;
+    return {left: rect.left as number, top: rect.top as number, right: rect.right as number, bottom: rect.bottom as number};
+}
 
 /** Keep bounded observations needed to diagnose scanner decisions. */
 export function scannerTimingObservation(action: string, args: unknown, result: unknown): Record<string, unknown> | undefined {
     if (!args || typeof args !== 'object') return undefined;
     const input = args as { region?: unknown; colorFilter?: { maxSpread?: unknown }; point?: unknown; delta?: unknown; diagnostic?: unknown; expected?: unknown };
+    if (action === 'ocr' && input.diagnostic === 'panel-skill-name' && input.region) return { kind: 'panel-skill-name', region: diagnosticRect(input.region) };
+    if (action === 'ocr' && input.diagnostic === 'grid-header' && input.region) {
+        const value = result && typeof result === 'object' ? result as {lines?: unknown} : {};
+        const lines = Array.isArray(value.lines) ? value.lines : [];
+        return { kind: 'grid-header-ocr', attempt: typeof (args as any).attempt === 'string' ? (args as any).attempt.slice(0, 40) : '', engine: typeof (args as any).engine === 'string' ? (args as any).engine.slice(0, 40) : 'auto', region: diagnosticRect(input.region), totalLines: lines.length, lines: lines.slice(0, 64).filter((line: any) => line && typeof line.text === 'string').map((line: any) => ({text: line.text.slice(0, 160), bounds: diagnosticRect(line.bounds)})) };
+    }
+    if (action === 'ocr' && input.diagnostic === 'scroll-overlap' && input.region) {
+        const value = result && typeof result === 'object' ? result as { lines?: unknown } : {};
+        const lines = Array.isArray(value.lines) ? value.lines : [];
+        const previous = (args as { previous?: unknown }).previous;
+        const rollback = (args as { rollback?: unknown }).rollback;
+        return { kind: 'scroll-overlap', region: diagnosticRect(input.region), previous: Array.isArray(previous) ? previous.slice(0, 32).filter((name): name is string => typeof name === 'string').map(name => name.slice(0, 160)) : [], rollback: Number.isInteger(rollback) && (rollback as number) >= 0 ? Math.min(rollback as number, 100) : 0, lines: lines.slice(0, 32).filter((line: any) => line && typeof line.text === 'string').map((line: any) => ({ text: line.text.slice(0, 160), bounds: diagnosticRect(line.bounds) })) };
+    }
     if (action === 'ocr' && input.diagnostic === 'selected-skill' && input.region && result && typeof result === 'object') {
         const lines = (result as { lines?: Array<{ text?: unknown; bounds?: unknown }> }).lines;
         return { region: input.region, expected: typeof input.expected === 'string' ? input.expected.slice(0, 160) : '', lines: Array.isArray(lines) ? lines.slice(0, 8).filter(line => line && typeof line.text === 'string').map(line => ({ text: (line.text as string).slice(0, 160), bounds: line.bounds })) : [] };
     }
     if (action === 'ocr' && input.diagnostic === 'numeric-verification') return { region: input.region, engine: (args as any).engine, scale: (args as any).scale, candidate: typeof (args as any).candidate === 'string' ? (args as any).candidate.slice(0, 32) : '', text: typeof (result as any)?.text === 'string' ? (result as any).text.slice(0, 32) : '' };
+    if ((action === 'click' || action === 'scroll') && result && typeof result === 'object' && typeof (result as any).ok === 'boolean') {
+        const value = result as {ok: boolean; reason?: unknown; completed?: unknown};
+        const count = (args as {clickCount?: unknown}).clickCount;
+        return { ...(input.point ? {point: input.point} : {}), ...(typeof input.delta === 'number' ? {delta: input.delta} : {}), ...(Number.isInteger(count) ? {requested: count} : {}), accepted: value.ok, ...(typeof value.reason === 'string' ? {reason: value.reason.slice(0, 100)} : {}), ...(Number.isInteger(value.completed) ? {completed: value.completed} : {}) };
+    }
     if (action === 'scroll' && input.point && typeof input.delta === 'number') return { point: input.point, delta: input.delta };
     if (action !== 'components' || input.colorFilter?.maxSpread !== 35 || !input.region || !result || typeof result !== 'object') return undefined;
     const components = (result as { components?: Array<{ bounds?: { left: number; top: number; right: number; bottom: number }; pixels?: number }> }).components;
@@ -254,22 +283,69 @@ export function scannerTimingObservation(action: string, args: unknown, result: 
     }).slice(0, 10).map(item => ({ bounds: item.bounds, pixels: item.pixels }));
     return { region: input.region, scrollbarCandidates };
 }
+/** Capture the layout's actual header candidates before it decides whether to retry. */
+export function scannerGridObservation(value: unknown): Record<string, unknown> | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const state = value as {phase?: unknown; sub?: Record<string, any>};
+    const sub = state.sub;
+    if (state.phase !== 'grid' || !sub || !['headersFinalize', 'headersDiagnostic', 'categoryScan'].includes(sub.step)) return undefined;
+    const fields = { names: 'names', points: 'pointsFound', pages: 'pages', ranks: 'ranks', categories: 'categories' } as const;
+    const counts: Record<string, number> = {}, candidates: Record<string, unknown[]> = {}, reasons: string[] = [];
+    for (const [label, field] of Object.entries(fields)) {
+        const items = Array.isArray(sub[field]) ? sub[field] : [];
+        counts[label] = items.length; candidates[label] = items.slice(0, 12).map(diagnosticRect).filter(Boolean);
+        if (['names', 'points', 'pages'].includes(label)) {
+            if (items.length === 0) reasons.push(`${label}-missing`);
+            else if (items.length !== 1) reasons.push(`${label}-ambiguous`);
+        }
+    }
+    if (counts.names === 1 && counts.points === 1 && counts.pages === 1) {
+        const n = sub.names[0], p = sub.pointsFound[0], page = sub.pages[0];
+        if (n.left >= p.left) reasons.push('name-not-left-of-points');
+        if (Math.abs((n.top+n.bottom)-(p.top+p.bottom)) > 30) reasons.push('headers-not-aligned');
+        if (page.bottom >= p.top) reasons.push('page-not-above-points');
+    }
+    if (sub.headerFallback && !sub.categoryChecked) reasons.push('all-categories-unverified');
+    const pageBounds = diagnosticRect(sub.categoryPage?.bounds), selectorRaw = Array.isArray(sub.selectorRaw) ? sub.selectorRaw : [];
+    const selectorCandidates = pageBounds && Number.isFinite(sub.categoryHeaderTop) ? selectorRaw.filter((item: any) => {
+        const b = diagnosticRect(item?.bounds);
+        return b && b.bottom < sub.categoryHeaderTop && Math.abs((b.top+b.bottom)-(pageBounds.top+pageBounds.bottom)) <= 30;
+    }) : [];
+    if (sub.step === 'categoryScan') {
+        if (sub.selectorOverflow || selectorCandidates.length > 8) reasons.push('category-selector-ambiguous');
+        else if (selectorCandidates.length === 0) reasons.push('category-selector-missing');
+    }
+    return { kind: 'grid-header-candidates', stage: sub.step, counts, candidates, reasons, selectorCandidateCount: selectorCandidates.length, selectorCandidates: selectorCandidates.slice(0, 8).map((item: any) => ({text: typeof item?.text === 'string' ? item.text.slice(0, 160) : '', bounds: diagnosticRect(item?.bounds)})), headerFallback: sub.headerFallback === true, categoryChecked: sub.categoryChecked === true, selectorParts: Array.isArray(sub.selectorParts) ? sub.selectorParts.slice(0, 8).map((item: any) => ({text: typeof item?.text === 'string' ? item.text.slice(0, 160) : '', bounds: diagnosticRect(item?.bounds)})) : [], selectorRaw: Array.isArray(sub.selectorRaw) ? sub.selectorRaw.slice(0, 12).map((item: any) => ({text: typeof item?.text === 'string' ? item.text.slice(0, 160) : '', bounds: diagnosticRect(item?.bounds)})) : [] };
+}
+
+function extractionTimingPart(value: unknown, action: string): string | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const s = value as Record<string, any>, phase = typeof s.phase === 'string' ? s.phase : '';
+    if (s.responseKind === 'increase' && ['responseWait','responseCapture','responseCompare','responseReady','inputDone'].includes(phase)) return action === 'click' ? 'click-batch' : 'game-response';
+    if (s.afterInput === 'preparePanel' && s.batchRemaining > 0 && ['proofStart','proof','responseBaseline','inputDone'].includes(phase)) return 'click-batch';
+    if ((s.clicks > 0 || s.batchStarted) && (phase === 'panel' || phase.startsWith('digitCount') || phase === 'digitRetryCapture' || phase === 'digitRetryRefresh')) return 'digit-controls';
+    if (phase.startsWith('valueStable') || phase.startsWith('valueWait')) return 'image-settling';
+    if (['fastValue','readDigit','startDigit','digitValue','fullValue','digitFallback','oneValueFallback','oneValueConfirm','valueVerify','valueTie','verifyDigitNext','verifyDigitRead','verifyDigitRapid'].includes(phase)) return 'value-ocr';
+    return undefined;
+}
+
 export async function runWindowsSkillWorkflow(channel: SkillScannerChannel, overlayId: string, source: string, signal: AbortSignal, evaluate: (source: string, context: Record<string, unknown>, maxSteps: number) => Array<{ name: string; value: unknown }>, onRow: (row: SkillScanRow) => void = () => {}, onPage: (page: number) => void = () => {}, onStep: (step: string) => void = () => {}, onDiagnostic: (message: string) => void = () => {}, pause?: () => Promise<void>, resumed?: () => void, genericOnly = true, onTiming: (event: ScannerOperationTiming) => void = () => {}): Promise<unknown> {
-    let frameId = 0, activeStep = 'Preparing scan';
+    let frameId = 0, activeStep = 'Preparing scan', workflowState: unknown;
     const currentFrame = () => frameId || ++frameId;
     const showStep = (label: string, keepBase = false) => { if (!keepBase) activeStep = label; onStep(label); };
     const nextFrame = (label: string) => { frameId++; showStep(label); };
     return withScannerPrimitives(channel, overlayId, signal, (window, primitives) => runSkillLayoutWorkflow(source, {
         ...Object.fromEntries(Object.entries(genericOnly ? Object.fromEntries(['hideOverlays', 'restoreOverlays', 'capture', 'captureFrame', 'ocrFrame', 'componentsFrame', 'dropFrame', 'queueFrameWorkflow', 'waitFrameWorkflow', 'sample', 'components', 'edges', 'rectangle', 'ocr', 'click', 'scroll', 'saveDiagnostic', 'wait', 'waitForContinue'].map(name => [name, primitives[name]])) : primitives).map(([name, operation]) => [name, async (args: unknown, operationSignal: AbortSignal) => {
             const usesFrame = genericOnly && ['capture', 'captureFrame', 'sample', 'components', 'edges', 'rectangle', 'ocr', 'click', 'scroll', 'saveDiagnostic'].includes(name);
-            const started = Date.now(), event: ScannerOperationTiming = { action: name, startedAt: new Date(started).toISOString(), ...(usesFrame ? { frameId: currentFrame() } : {}) };
+            const part = extractionTimingPart(workflowState, name), phase = (workflowState as {phase?: unknown} | undefined)?.phase;
+            const started = Date.now(), event: ScannerOperationTiming = { action: name, ...(part ? { extractionPart: part } : {}), ...(typeof phase === 'string' ? { workflowPhase: phase.slice(0, 80) } : {}), startedAt: new Date(started).toISOString(), ...(usesFrame ? { frameId: currentFrame() } : {}) };
             onTiming(event);
             try { const result = await operation(args, operationSignal); const parts = (result as { timings?: Record<string, number> } | null)?.timings; const observation = scannerTimingObservation(name, args, result); onTiming({ ...event, durationMs: Date.now() - started, outcome: 'ok', ...(parts ? { parts } : {}), ...(observation ? { observation } : {}) });
                 if (genericOnly && (name === 'click' || name === 'scroll')) nextFrame('Waiting for game response');
                 else if (genericOnly && name === 'wait' && typeof args === 'number' && args > 0) showStep(`${activeStep} — waiting`, true);
                 else if (genericOnly && name === 'waitForContinue') nextFrame('Checking game after continuing');
                 return result; }
-            catch (error) { const observation = scannerTimingObservation(name, args, undefined); onTiming({ ...event, durationMs: Date.now() - started, outcome: 'error', ...(observation ? { observation } : {}) }); throw error; }
+            catch (error) { const observation = scannerTimingObservation(name, args, undefined); if (observation?.kind === 'grid-header-ocr') observation.error = error instanceof Error ? error.message.slice(0, 300) : 'OCR failed'; onTiming({ ...event, durationMs: Date.now() - started, outcome: 'error', ...(observation ? { observation } : {}) }); throw error; }
         }])),
         record: async (value, operationSignal) => {
             operationSignal.throwIfAborted();
@@ -296,7 +372,7 @@ export async function runWindowsSkillWorkflow(channel: SkillScannerChannel, over
             }
             return null;
         },
-    }, signal, evaluate, { window }, action => { const label = ({ findGrid: 'Detecting skill grid', readRows: 'Reading page and rows', selectSkill: 'Selecting skill', verifySelected: 'Verifying selected skill', openPanel: 'Opening extraction panel', findPanel: 'Waiting for extraction panel', readValue: 'Reading extraction value', increment: 'Increasing extraction value', closePanel: 'Closing extraction panel', scroll: 'Scrolling', nextPage: 'Changing page' } as Record<string, string>)[action]; if (label) onStep(label); }), onDiagnostic, pause, resumed, genericOnly ? currentFrame : undefined, evaluate);
+    }, signal, evaluate, { window }, action => { const label = ({ findGrid: 'Detecting skill grid', readRows: 'Reading page and rows', selectSkill: 'Selecting skill', verifySelected: 'Verifying selected skill', openPanel: 'Opening extraction panel', findPanel: 'Waiting for extraction panel', readValue: 'Reading extraction value', increment: 'Increasing extraction value', closePanel: 'Closing extraction panel', scroll: 'Scrolling', nextPage: 'Changing page' } as Record<string, string>)[action]; if (label) onStep(label); }, state => { workflowState = state; const observation = scannerGridObservation(state); if (observation) onTiming({ action: 'grid-header-candidates', startedAt: new Date().toISOString(), frameId: currentFrame(), durationMs: 0, outcome: 'ok', observation }); }), onDiagnostic, pause, resumed, genericOnly ? currentFrame : undefined, evaluate);
 }
 
 let scannerStageWrite: Promise<void> = Promise.resolve();
@@ -317,8 +393,10 @@ async function writeScannerClientStage(stage: string, detail?: string, extra?: {
     } catch { /* Diagnostics must not interrupt scanning. */ }
 }
 
-function scannerTimingRecorder(context: () => { page: number; step: string }): (event: ScannerOperationTiming) => void {
+export function scannerTimingRecorder(context: () => { page: number; step: string }): (event: ScannerOperationTiming) => void {
     const events: Array<ScannerOperationTiming & { page: number; step: string }> = [];
+    const gridDetection: Array<ScannerOperationTiming & { page: number; step: string }> = [];
+    const extractionTimings: Record<string, Record<string, {count: number; durationMs: number}>> = {};
     let active: (ScannerOperationTiming & { page: number; step: string }) | undefined, pending = '', writing = false;
     const write = async () => {
         writing = true;
@@ -334,7 +412,13 @@ function scannerTimingRecorder(context: () => { page: number; step: string }): (
         const item = { ...event, ...context() };
         if (event.durationMs === undefined) active = item;
         else { active = undefined; events.push(item); if (events.length > 200) events.shift(); }
-        pending = JSON.stringify({ active, events });
+        if (event.durationMs !== undefined && (event.observation?.kind === 'grid-header-ocr' || event.observation?.kind === 'grid-header-candidates')) { gridDetection.push(item); if (gridDetection.length > 32) gridDetection.shift(); }
+        if (event.extractionPart && event.durationMs !== undefined && Number.isFinite(event.durationMs) && event.durationMs >= 0) {
+            const part = extractionTimings[event.extractionPart] ??= {};
+            const total = part[event.action] ??= { count: 0, durationMs: 0 };
+            total.count++; total.durationMs += event.durationMs;
+        }
+        pending = JSON.stringify({ active, events, gridDetection, extractionTimings });
         if (!writing) void write();
     };
 }

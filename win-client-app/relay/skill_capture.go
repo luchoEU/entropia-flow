@@ -15,6 +15,22 @@ type skillCaptureEnvironment interface {
 
 var skillCaptureGate = make(chan struct{}, 1)
 
+// Restore focus only after confirming that the original game window still exists.
+func reactivateSkillWindow(env skillCaptureEnvironment, window skillWindow) error {
+	if current, err := env.inspect(window); err != nil || current != window {
+		return fmt.Errorf("game window changed before activation")
+	}
+	if activator, ok := env.(interface{ activate(skillWindow) error }); ok {
+		if err := activator.activate(window); err != nil {
+			return err
+		}
+		if current, err := env.inspect(window); err != nil || current != window {
+			return fmt.Errorf("game window changed after activation")
+		}
+	}
+	return nil
+}
+
 // A long-lived operation holds the gate and restores its overlays once.
 func beginSkillVisibility(ctx context.Context, env skillCaptureEnvironment, expected *skillWindow) (window skillWindow, finish func() error, err error) {
 	select {

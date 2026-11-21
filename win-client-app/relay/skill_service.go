@@ -320,6 +320,15 @@ type skillStepFrame struct {
 	consumed   bool
 }
 
+func attachSkillFailureFrame(report *skillScanDiagnostic, frame *skillStepFrame, window skillWindow) {
+	if frame.image == nil || !window.Bounds.valid() || frame.image.Bounds().Dx() != window.Bounds.Right-window.Bounds.Left || frame.image.Bounds().Dy() != window.Bounds.Bottom-window.Bounds.Top {
+		return
+	}
+	region := window.Bounds
+	report.FailureFrameRegion = &region
+	report.failureFrame = frame.image
+}
+
 func (frame *skillStepFrame) capture(ctx context.Context, env skillCaptureEnvironment, window skillWindow, id uint64, region skillRect, _ bool, capture func(skillRect) (image.Image, error)) (image.Image, error) {
 	if id == 0 || !window.Bounds.containsRect(region) {
 		return nil, fmt.Errorf("invalid scan step")
@@ -751,11 +760,57 @@ func (s *skillService) readPanelSafetyTextCached(ctx context.Context, img image.
 	bounds := img.Bounds()
 	region := skillRect{origin.X, origin.Y, origin.X + bounds.Dx(), origin.Y + bounds.Dy()}
 	title, protected := skillPanelSafetyLabelRegions(region, forbidden)
+	actualChecked := false
+	// Fallback OCR can locate labels outside the estimated bands. Reuse both
+	// actual label crops only when their complete pixels and geometry match.
+	if cache != nil && cache[0].valid && cache[1].valid && (cache[0].key.region != title || cache[1].key.region != protected) {
+		actualChecked = true
+		var cached [2][]skillOCRLine
+		var hits [2]bool
+		for i := range cache {
+			r := cache[i].key.region
+			if !region.containsRect(r) {
+				continue
+			}
+			crop, cropErr := skillVerificationCrop(img, origin, r)
+			if cropErr != nil {
+				continue
+			}
+			cached[i], hits[i] = cache[i].get(crop, r, forbidden, true)
+			if !hits[i] && len(diagnostics) > 0 {
+				label := []string{"Title", "Confirm"}[i]
+				if reason := cache[i].missReason(crop, r, forbidden, true); reason != "" {
+					diagnostics[0]["safety"+label+"ActualMiss_"+reason] = 1
+				}
+			}
+		}
+		if hits[0] && hits[1] {
+			lines := append(cached[0], cached[1]...)
+			if _, _, labelsErr := findSkillPanelLabels(lines); labelsErr == nil {
+				return lines, true, 2, nil
+			}
+		}
+		if !hits[0] && hits[1] && cache[0].key.forbidden == forbidden {
+			r := cache[0].key.region
+			nameRegion := skillRect{region.Left, r.Top, region.Right, r.Bottom}
+			if region.containsRect(nameRegion) {
+				if crop, cropErr := skillVerificationCrop(img, origin, nameRegion); cropErr == nil {
+					if fresh, ocrErr := s.genericOCR(ctx, crop, skillPoint{nameRegion.Left, nameRegion.Top}); ocrErr == nil {
+						lines := append(fresh, cached[1]...)
+						if _, _, labelsErr := findSkillPanelLabels(lines); labelsErr == nil {
+							cache[0].store(crop, nameRegion, forbidden, true, fresh)
+							return lines, false, 1, nil
+						}
+					}
+				}
+			}
+		}
+	}
 	if title.valid() && protected.valid() {
 		a, aErr := skillVerificationCrop(img, origin, title)
 		b, bErr := skillVerificationCrop(img, origin, protected)
 		if aErr == nil && bErr == nil {
-			if cache != nil && len(diagnostics) > 0 {
+			if cache != nil && len(diagnostics) > 0 && !actualChecked {
 				for i, item := range []struct {
 					img    image.Image
 					region skillRect
@@ -808,6 +863,38 @@ func (s *skillService) readPanelSafetyTextCached(ctx context.Context, img image.
 		return nil, false, 0, err
 	}
 	lines, err := s.genericOCR(ctx, img, origin)
+	if err == nil && cache != nil && title.valid() && protected.valid() {
+		panel, confirm, labelsErr := findSkillPanelLabels(lines)
+		blocked := false
+		for _, line := range lines {
+			if normalizeSkillName(line.text) == "ok" {
+				blocked = true
+			}
+		}
+		if labelsErr == nil && !blocked {
+			if !title.containsRect(panel.bounds) || !protected.containsRect(confirm.bounds) {
+				pad := func(r skillRect) skillRect {
+					return skillRect{max(region.Left, r.Left-4), max(region.Top, r.Top-4), min(region.Right, r.Right+4), min(region.Bottom, r.Bottom+4)}
+				}
+				title, protected = pad(panel.bounds), pad(confirm.bounds)
+			}
+			a, aErr := skillVerificationCrop(img, origin, title)
+			b, bErr := skillVerificationCrop(img, origin, protected)
+			if aErr == nil && bErr == nil {
+				var first, second []skillOCRLine
+				for _, line := range lines {
+					if title.containsRect(line.bounds) {
+						first = append(first, line)
+					}
+					if protected.containsRect(line.bounds) {
+						second = append(second, line)
+					}
+				}
+				cache[0].store(a, title, forbidden, true, first)
+				cache[1].store(b, protected, forbidden, true, second)
+			}
+		}
+	}
 	return lines, false, 0, err
 }
 
@@ -1264,6 +1351,31 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			}
 			skillRespond(owner, request.RequestID, map[string]interface{}{"lines": result}, err)
 		}()
+	case "primitive-reactivate":
+		s.mu.Lock()
+		session := s.primitives[owner]
+		s.mu.Unlock()
+		if session == nil {
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("scanner session unavailable"))
+			return
+		}
+		go func() {
+			select {
+			case <-session.ready:
+			case <-session.ctx.Done():
+				skillRespond(owner, request.RequestID, nil, session.ctx.Err())
+				return
+			}
+			session.mu.Lock()
+			defer session.mu.Unlock()
+			if session.err != nil {
+				skillRespond(owner, request.RequestID, nil, session.err)
+				return
+			}
+			err := reactivateSkillWindow(session.env, session.window)
+			skillRespond(owner, request.RequestID, map[string]interface{}{"ok": err == nil}, err)
+		}()
+		return
 	case "primitive-capture", "primitive-capture-frame", "primitive-ocr", "primitive-sample", "primitive-components", "primitive-edges", "primitive-rectangle", "primitive-click", "primitive-scroll-at", "primitive-save-diagnostic", "primitive-bind-regions", "primitive-reference-button", "primitive-find-grid", "primitive-find-panel", "primitive-open-panel", "primitive-close-panel", "primitive-read-value", "primitive-increment", "primitive-read-rows", "primitive-select-skill", "primitive-verify-selected", "primitive-scroll", "primitive-next-page", "primitive-rearm":
 		s.mu.Lock()
 		session := s.primitives[owner]
@@ -1507,6 +1619,10 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					mouse, completed, err := s.primitiveClicks(session, request.Point, clickCount)
 					timings["inputMs"] = float64(time.Since(inputStarted).Microseconds()) / 1000
 					timings["clicksCompleted"] = float64(completed)
+					if errors.Is(err, errSkillTargetObstructed) {
+						skillRespond(owner, request.RequestID, map[string]interface{}{"ok": false, "reason": "obstructed", "completed": completed, "timings": timings}, nil)
+						return
+					}
 					if errors.Is(err, errSkillPointerMoved) && completed > 0 {
 						skillRespond(owner, request.RequestID, map[string]interface{}{"ok": false, "reason": "pointer-moved", "completed": completed, "timings": timings}, nil)
 						return
@@ -1550,7 +1666,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				if err == nil {
 					err = guardedSkillOperation(session.ctx, session.env, session.window, skillRect{request.Point.X, request.Point.Y, request.Point.X + 1, request.Point.Y + 1}, func() error {
 						if !mouse.unobstructed(session.window, request.Point) {
-							return fmt.Errorf("scroll target is obstructed")
+							return fmt.Errorf("scroll target is obstructed: %w", errSkillTargetObstructed)
 						}
 						if err := mouse.move(request.Point); err != nil {
 							return err
@@ -1561,6 +1677,10 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 						}
 						return mouse.scroll(request.Delta)
 					})
+				}
+				if errors.Is(err, errSkillTargetObstructed) {
+					skillRespond(owner, request.RequestID, map[string]interface{}{"ok": false, "reason": "obstructed", "completed": 0}, nil)
+					return
 				}
 				if err == nil {
 					session.pointer, session.hasPointer = request.Point, true
@@ -2164,7 +2284,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("full-window OCR is not allowed"))
 					return
 				}
-				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "rapid-digit" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || request.Engine == "page" && (!request.Numeric || request.SingleCharacter))) {
+				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "rapid-digit" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" && request.Engine != "page-threshold" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || (request.Engine == "page" || request.Engine == "page-threshold") && (!request.Numeric || request.SingleCharacter))) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
 					return
 				}
@@ -2177,6 +2297,12 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 						text, err = recognizeSkillDoubleSize(ocrCtx, img, request.Engine)
 					} else if request.Engine == "page" {
 						text, err = tesseractSkillText(ocrCtx, enhanceSkillPage(img), true)
+					} else if request.Engine == "page-threshold" {
+						if img.Bounds().Dx() > 256 || img.Bounds().Dy() > 128 {
+							err = fmt.Errorf("page region too large")
+						} else {
+							text, err = runSkillTesseract(ocrCtx, thresholdSkillPage(img), "7", true, false)
+						}
 					} else if request.SingleCharacter {
 						text, err = s.primitiveSingleCharacter(ocrCtx, img)
 					} else if request.Engine == "tesseract" {
@@ -2244,12 +2370,29 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					rectangle, _, rectangleErr = findSkillGridForButton(img, origin, request.Anchor)
 				case "title-enclosing":
 					rectangle, rectangleErr = findSkillGridForTitle(img, origin, request.Anchor)
-				case "overlapping":
+				case "overlapping", "observing":
 					if !region.containsRect(request.Reference) {
 						rectangleErr = fmt.Errorf("rectangle reference is outside the capture")
 						break
 					}
-					rectangle, rectangleErr = findSkillPanelRegionWithFaintFallback(img, origin, request.Reference, request.Anchor, nil)
+					rectangle, rectangleErr = findSkillPanelForObservation(img, origin, request.Reference, request.Anchor)
+					if request.RectangleMode == "observing" {
+						if rectangleErr != nil && rectangleErr.Error() == "too many possible extraction panels" {
+							rectangle, rectangleErr = findSkillPanelForObservation(img, origin, request.Reference, request.Anchor, true)
+							var crowded *skillPanelCrowdedError
+							if errors.As(rectangleErr, &crowded) {
+								skillRespond(owner, request.RequestID, map[string]interface{}{"candidateRegion": crowded.region}, nil)
+								return
+							}
+						}
+						var ambiguous *skillPanelCandidatesError
+						if errors.As(rectangleErr, &ambiguous) {
+							if union, ok := skillPanelCandidateArea(ambiguous.candidates, region); ok {
+								skillRespond(owner, request.RequestID, map[string]interface{}{"candidateRegion": union}, nil)
+								return
+							}
+						}
+					}
 					if rectangleErr != nil {
 						session.report.panelSearchImage = img
 						session.report.PanelSearchError = rectangleErr.Error()
@@ -2293,6 +2436,9 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		}
 		if len(session.report.Outcome) > 500 {
 			session.report.Outcome = session.report.Outcome[:500]
+		}
+		if session.report.Outcome != "" && session.report.Outcome != "Scan completed" {
+			attachSkillFailureFrame(&session.report, &session.stepFrame, session.window)
 		}
 		session.mu.Unlock()
 		session.cancel()

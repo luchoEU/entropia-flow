@@ -354,6 +354,24 @@ it('keeps a primitive session open for the workflow and restores overlays on fai
     expect(actions).toEqual(['open', 'primitive-hide-overlays', 'primitive-capture', 'primitive-restore-overlays', 'close']);
 });
 
+it('passes full scanner failure details to diagnostics', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const detail='Ambiguous panel borders: [{-1259 -284 -877 -6}, {-878 -288 -431 -2}]';
+    let savedOutcome='';
+    const channel={open:async()=>{},close:()=>{},request:async(action:string,data:any)=>{if(action==='primitive-hide-overlays')return {window:{id:1}};if(action==='primitive-restore-overlays')savedOutcome=data.outcome;return {};}} as unknown as SkillScannerChannel;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run=withScannerPrimitives(channel,'overlay',new AbortController().signal,async(_window,primitives)=>{await primitives.hideOverlays(null,new AbortController().signal);throw new Error(detail);});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow(detail);
+    expect(savedOutcome).toBe(detail);
+});
+
 
 it('runs a layout workflow through the authenticated primitive session', async () => {
     // ============================================================================
@@ -670,7 +688,7 @@ it('lets the layout decide how to recheck after a pointer interruption', async (
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-click', 'continue', 'primitive-ocr', 'primitive-click', 'resumed', 'primitive-restore-overlays']);
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-click', 'continue', 'primitive-reactivate', 'primitive-ocr', 'primitive-click', 'resumed', 'primitive-restore-overlays']);
 });
 
 it('exposes only generic relay operations to an editable workflow', async () => {
@@ -793,7 +811,153 @@ it('includes scrollbar and scroll observations in workflow timings', async () =>
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(observations).toEqual([{ region, scrollbarCandidates: [scrollbar] }, { point: { x: 200, y: 300 }, delta: 120 }]);
+    expect(observations).toEqual([{ region, scrollbarCandidates: [scrollbar] }, { point: { x: 200, y: 300 }, delta: 120, accepted: true }]);
+});
+
+it('attributes extraction operations to their workflow phases', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events:any[]=[];
+    const channel={open:async()=>{},close:()=>{},request:async(action:string)=>action==='primitive-hide-overlays'?{window:{id:1}}:{ok:true}} as unknown as SkillScannerChannel;
+    const script=`if(!workflowState.step)return {action:'wait',args:0,state:{step:1,phase:'responseWait',responseKind:'increase'}}; if(workflowState.step===1)return {action:'wait',args:0,state:{step:2,phase:'valueStableRefresh'}}; return {done:true};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await runWindowsSkillWorkflow(channel,'overlay-1',script,new AbortController().signal,executeLayoutJavaScript,undefined,undefined,undefined,undefined,undefined,undefined,true,event=>{if(event.durationMs!==undefined)events.push(event);});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(events).toContainEqual(expect.objectContaining({action:'wait',extractionPart:'game-response',workflowPhase:'responseWait'}));
+    expect(events).toContainEqual(expect.objectContaining({action:'wait',extractionPart:'image-settling',workflowPhase:'valueStableRefresh'}));
+});
+
+it('retains extraction timing totals after individual events roll over', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const {scannerTimingRecorder}=await import('./skillScannerBackend');
+    const previous=(globalThis as any).Neutralino, writes:string[]=[];
+    (globalThis as any).Neutralino={os:{getPath:async()=>'/tmp'},filesystem:{createDirectory:async()=>{},writeFile:async(_path:string,data:string)=>{writes.push(data);}}};
+    try {
+        const record=scannerTimingRecorder(()=>({page:1,step:'Increasing extraction value'}));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        record({action:'ocr',startedAt:'now',durationMs:25,extractionPart:'value-ocr'} as any);
+        for(let i=0;i<205;i++)record({action:'wait',startedAt:'now',durationMs:2,extractionPart:'game-response'} as any);
+        await new Promise(resolve=>setTimeout(resolve,0));
+        const result=JSON.parse(writes.at(-1)!);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.extractionTimings['value-ocr'].ocr).toEqual({count:1,durationMs:25});
+        expect(result.extractionTimings['game-response'].wait).toEqual({count:205,durationMs:410});
+    } finally {(globalThis as any).Neutralino=previous;}
+});
+
+it('retains grid diagnostics after timing history rolls over and clears them on a new scan', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { scannerTimingRecorder } = await import('./skillScannerBackend');
+    const previous=(globalThis as any).Neutralino, writes:string[]=[];
+    (globalThis as any).Neutralino={os:{getPath:async()=>'/tmp'},filesystem:{createDirectory:async()=>{},writeFile:async(_path:string,data:string)=>{writes.push(data);}}};
+    try {
+        const record=scannerTimingRecorder(()=>({page:1,step:'Detecting skill grid'}));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        record({action:'ocr',startedAt:'now',durationMs:1,observation:{kind:'grid-header-ocr',lines:[]}});
+        for(let i=0;i<205;i++)record({action:'wait',startedAt:'now',durationMs:0});
+        await new Promise(resolve=>setTimeout(resolve,0));
+        const first=JSON.parse(writes.at(-1)!);
+        const next=scannerTimingRecorder(()=>({page:0,step:'Preparing scan'}));
+        next({action:'wait',startedAt:'later',durationMs:0});
+        await new Promise(resolve=>setTimeout(resolve,0));
+        const second=JSON.parse(writes.at(-1)!);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.events).toHaveLength(200);
+        expect(first.gridDetection).toHaveLength(1);
+        expect(first.gridDetection[0].observation.kind).toBe('grid-header-ocr');
+        expect(second.gridDetection).toEqual([]);
+    } finally { (globalThis as any).Neutralino=previous; }
+});
+
+it('records grid header readings and decisions when detection fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { GENERIC_SKILL_SCAN_BODY } = await import('./skillScan');
+    const region={left:0,top:0,right:80,bottom:50}, line={text:'Rank',bounds:region};
+    const channel={open:async()=>{},close:()=>{},request:async(action:string)=>action==='primitive-hide-overlays'?{window:{id:1}}:action==='primitive-ocr'?{lines:[line]}:{}} as unknown as SkillScannerChannel;
+    const prefix=`function gridMachine(s){if(!s.step)return {action:'ocr',args:{region:${JSON.stringify(region)}},state:{step:'headers'}};if(s.step==='headers')return {action:'wait',args:0,state:{step:'headersFinalize',names:[],pointsFound:[],pages:[],ranks:[${JSON.stringify(region)}],categories:[]}};throw new Error('Could not uniquely identify grid headers and page');}\nif(!workflowState.phase)return {action:'hideOverlays',state:{phase:'grid',sub:{}}};\n`;
+    const source=prefix+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const observations:any[]=[];
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runWindowsSkillWorkflow(channel,'overlay-1',source,new AbortController().signal,executeLayoutJavaScript,undefined,undefined,undefined,undefined,undefined,undefined,true,event=>{if(event.observation)observations.push(event.observation);})).rejects.toThrow('Could not uniquely identify grid headers and page');
+    expect(observations).toContainEqual(expect.objectContaining({kind:'grid-header-ocr',attempt:'headers',lines:[line]}));
+    expect(observations).toContainEqual(expect.objectContaining({kind:'grid-header-candidates',reasons:['names-missing','points-missing','pages-missing']}));
+});
+
+it('records bounded row OCR and prior names for scroll overlap diagnosis', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { scannerTimingObservation } = await import('./skillScannerBackend');
+    const bounds = { left: 1, top: 2, right: 40, bottom: 20 };
+    const args = { diagnostic: 'scroll-overlap', region: bounds, previous: ['Aim', 'Anatomy'], rollback: 1 };
+    const result = { lines: [{ text: 'Anatomy', bounds }, { text: 'Athletics', bounds }] };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const observation = scannerTimingObservation('ocr', args, result);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(observation).toMatchObject({ kind: 'scroll-overlap', previous: ['Aim', 'Anatomy'], rollback: 1, lines: result.lines });
+});
+
+it('observes the real grid decision before header rejection', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { SKILL_GRID_DETECTION_WORKFLOW, runSkillLayoutWorkflow } = await import('./skillScan');
+    const { scannerGridObservation } = await import('./skillScannerBackend');
+    const state={step:'headersPairs',pairI:0,pairJ:0,skillParts:[],nameParts:[],names:[],pointsFound:[],pages:[],ranks:[],categories:[],headerFallback:true};
+    const observations:any[]=[];
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW,{wait:async()=>null},new AbortController().signal,executeLayoutJavaScript,state,undefined,sub=>{const item=scannerGridObservation({phase:'grid',sub});if(item)observations.push(item);})).rejects.toThrow('Could not uniquely identify grid headers and page');
+    expect(observations).toContainEqual(expect.objectContaining({stage:'headersDiagnostic',reasons:expect.arrayContaining(['names-missing','points-missing','pages-missing'])}));
+});
+
+it('records bounded grid header OCR readings and candidates', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { scannerTimingObservation, scannerGridObservation } = await import('./skillScannerBackend');
+    const region={left:1,top:2,right:100,bottom:80};
+    const lines=Array.from({length:70},(_,i)=>({text:'x'.repeat(200)+i,bounds:region}));
+    const state={phase:'grid',sub:{step:'headersFinalize',names:[region],pointsFound:[],pages:[region,region],ranks:[region],categories:[region]}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const ocr=scannerTimingObservation('ocr',{diagnostic:'grid-header',attempt:'headersFallback',engine:'tesseract',region},{lines});
+    const grid=scannerGridObservation(state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(ocr).toMatchObject({kind:'grid-header-ocr',attempt:'headersFallback',engine:'tesseract',region,totalLines:70});
+    expect((ocr!.lines as any[])).toHaveLength(64);
+    expect(((ocr!.lines as any[])[0].text as string)).toHaveLength(160);
+    expect(grid).toMatchObject({kind:'grid-header-candidates',counts:{names:1,points:0,pages:2,ranks:1,categories:1},reasons:['points-missing','pages-ambiguous']});
+    expect(scannerGridObservation({phase:'read',sub:state.sub})).toBeUndefined();
 });
 
 it('records only tagged selected-skill OCR candidates for diagnosis', async () => {
@@ -807,6 +971,22 @@ it('records only tagged selected-skill OCR candidates for diagnosis', async () =
     // ASSERT
     expect(selected).toEqual({ region, expected: 'BLP Weaponry Technology', lines });
     expect(untagged).toBeUndefined();
+});
+
+it('records the panel name OCR crop for timing diagnostics', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { scannerTimingObservation } = await import('./skillScannerBackend');
+    const region = {left:100,top:200,right:400,bottom:220};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const observation = scannerTimingObservation('ocr', {region,diagnostic:'panel-skill-name'}, {lines:[]});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(observation).toEqual({kind:'panel-skill-name',region});
 });
 
 it('passes a generic click count to the relay without intermediate captures', async () => {
@@ -823,6 +1003,42 @@ it('passes a generic click count to the relay without intermediate captures', as
     expect(calls.filter(call => call.action === 'primitive-click')).toHaveLength(1);
     expect(calls.find(call => call.action === 'primitive-click')?.data.clickCount).toBe(10);
     expect(calls.filter(call => call.action === 'primitive-capture')).toHaveLength(0);
+});
+
+it('records the reason and progress of interrupted scanner input', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const {scannerTimingObservation}=await import('./skillScannerBackend');
+    const args={point:{x:40,y:50},clickCount:10};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=scannerTimingObservation('click',args,{ok:false,reason:'pointer-moved',completed:3});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({point:{x:40,y:50},requested:10,accepted:false,reason:'pointer-moved',completed:3});
+});
+
+it('pauses an obstructed batch and permits only the remaining clicks after Continue', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const counts:number[]=[]; const actions:string[]=[]; let pauses=0;
+    const channel={async open(){},async request(action:string,data:any){actions.push(action);if(action==='primitive-hide-overlays')return {window:{id:1}};if(action==='primitive-click'){counts.push(data.clickCount);return counts.length===1?{ok:false,reason:'obstructed',completed:3}:{ok:true};}return {};},close(){}} as unknown as SkillScannerChannel;
+    const signal=new AbortController().signal;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=await withScannerPrimitives(channel,'overlay-1',signal,async(_window,primitives)=>{await primitives.hideOverlays(null,signal);const interrupted=await primitives.click({point:{x:10,y:10},clickCount:10},signal);await primitives.waitForContinue(null,signal);await primitives.click({point:{x:10,y:10},clickCount:7,resumePointer:true},signal);return interrupted;},undefined,async()=>{pauses++;});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({ok:false,reason:'obstructed',completed:3});
+    expect(counts).toEqual([10,7]);
+    expect(actions).toContain('primitive-reactivate');
+    expect(pauses).toBe(1);
 });
 
 it('preserves completed batch clicks when pointer movement pauses input', async () => {
@@ -843,6 +1059,25 @@ it('preserves completed batch clicks when pointer movement pauses input', async 
     expect(pauses).toBe(1);
     expect(results.interrupted).toEqual({ ok: false, reason: 'pointer-moved', completed: 3 });
     expect(results.resumed).toEqual({ ok: true });
+});
+
+it('allows a stalled scrollbar recovery pause without a pointer interruption', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = []; let pauses = 0;
+    const channel = {async open(){},async request(action:string){actions.push(action);return action==='primitive-hide-overlays'?{window:{id:1}}:{};},close(){}} as unknown as SkillScannerChannel;
+    const signal = new AbortController().signal;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await withScannerPrimitives(channel,'overlay-1',signal,async (_window,primitives)=>{await primitives.hideOverlays(null,signal);await primitives.waitForContinue({reason:'scroll-stalled'},signal);},undefined,async()=>{pauses++;});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(pauses).toBe(1);
+    expect(actions).toContain('primitive-reactivate');
+    expect(actions).toContain('primitive-rearm');
 });
 
 it('captures a fresh frame when a response poll starts', async () => {

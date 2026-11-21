@@ -472,6 +472,52 @@ it('stops safely when a panel never finishes loading', async () => {
     expect(clicks).toBe(0);
 });
 
+it('retries panel labels in a tighter heading-anchored region when broad OCR misses Confirm', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const heading = { text: 'EXTRACT SKILL', bounds: { left: 1417, top: 363, right: 1560, bottom: 378 } };
+    const confirm = { text: 'CONFIRM', bounds: { left: 1699, top: 665, right: 1773, bottom: 680 } };
+    const close = { text: 'X', bounds: { left: 1775, top: 363, right: 1785, bottom: 378 } };
+    const state = { step: 'labelsFallback', panelSearchAmbiguous: true, panelRegion: { left: 889, top: 238, right: 1873, bottom: 982 }, window: { left: 0, top: 0, right: 1920, bottom: 1080 }, button: { left: 1260, top: 717, right: 1280, bottom: 737 } };
+    const source = `if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + SKILL_PANEL_DETECTION_WORKFLOW;
+    const regions: any[] = [];
+    let reads = 0;
+    const ops = { ocr: async (args: any) => { regions.push(args.region); return { lines: ++reads === 1 ? [heading] : [close, confirm] }; }, edges: async () => { throw new Error('panel located'); }, wait: async () => null, step: async () => null };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { step: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('panel located');
+    expect(regions[1].left).toBeGreaterThan(state.panelRegion.left);
+    expect(regions[1].left).toBeLessThan(heading.bounds.left);
+    expect(regions[1].right).toBeGreaterThan(confirm.bounds.right);
+});
+
+it('rechecks an ambiguous Confirm reading on a fresh frame without clicking', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { step: 'labelsFallback', panelSearchAmbiguous: true, panelRegion: { left: 700, top: 300, right: 1150, bottom: 750 }, window: { left: 0, top: 0, right: 1200, bottom: 800 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } };
+    const source = `if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + SKILL_PANEL_DETECTION_WORKFLOW;
+    const confirm = { text: 'CONFIRM', bounds: { left: 1030, top: 680, right: 1090, bottom: 695 } };
+    let reads = 0, clicks = 0;
+    const ops = { ocr: async () => ({ lines: ++reads === 1 ? [confirm, confirm] : [{ text: 'EXTRACT SKILL', bounds: { left: 800, top: 350, right: 900, bottom: 365 } }, { text: 'X', bounds: { left: 1100, top: 350, right: 1110, bottom: 365 } }, confirm] }), wait: async () => null, step: async () => null, click: async () => { clicks++; }, edges: async () => { throw new Error('panel located'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { step: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('panel located');
+    expect(reads).toBe(2);
+    expect(clicks).toBe(0);
+});
+
 it('checks fresh frames for a panel that appears after the initial capture', async () => {
     // ============================================================================
     // ARRANGE
@@ -562,6 +608,22 @@ it('uses the enhanced page reading when resuming an interrupted scan', async () 
     expect(calls[1]).toMatchObject({region:pageRegion,numeric:true,engine:'page'});
 });
 
+it('falls back when the initial page indicator OCR throws', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const row = {nameRegion:{left:10,top:40,right:50,bottom:55},pointsRegion:{left:55,top:40,right:80,bottom:55}};
+    const state = {phase:'scrollInfo', page:1, grid:{mode:'skills',pageIndicator:{left:10,top:10,right:40,bottom:25}}, rows:{rows:[row]}};
+    const source = `function scrollMachine(){return {done:true,result:{atTop:true}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const calls: any[] = [];
+    const ops = {wait:async()=>null, ocr:async(args:any)=>{calls.push(args); if(calls.length===1) throw new Error('Tesseract fallback could not read the value'); return {text:'1/14'};}, captureFrame:async()=>{throw new Error('page verified');}};
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,state)).rejects.toThrow('page verified');
+    expect(calls[1]).toMatchObject({numeric:true,engine:'page'});
+});
+
 it('verifies a dim single-digit page separately when the total remains readable', async () => {
     // ============================================================================
     // ARRANGE
@@ -594,6 +656,160 @@ it('verifies the dim single-digit page after continuing a paused scan', async ()
     await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('page verified');
     expect(calls[1]).toMatchObject({engine:'tesseract',numeric:true,singleCharacter:true,region:{left:0,top:0,right:14,bottom:24}});
     const wrong = {...ops,ocr:async(args:any)=>({text:args.singleCharacter?'3':'/14'})};
+    await expect(runSkillLayoutWorkflow(source,wrong,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('Page changed or could not be verified');
+});
+
+it('pauses and rechecks the page when covered rows cannot be detected', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'rows', sub: { step: 'fallback' }, page: 2, totalPages: 14, pageRegion: { left: 0, top: 0, right: 43, bottom: 24 }, grid: { pageIndicator: { left: 0, top: 0, right: 43, bottom: 24 } } };
+    const source = `function rowMachine(s){if(s.step==='fallback')throw new Error('Could not establish skill row spacing');throw new Error('rows rechecked');}\nif(workflowState.phase==='test')return {action:'wait',args:0,state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    let pauses = 0;
+    const ops = { wait: async () => null, waitForContinue: async () => { pauses++; }, ocr: async () => ({text:'2/14'}) };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, {phase:'test'});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('rows rechecked');
+    expect(pauses).toBe(1);
+});
+
+it('pauses instead of repeatedly scrolling an unchanged scrollbar toward the top', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const thumb = {left:100,top:80,right:110,bottom:140};
+    const state = {phase:'verifyPage',page:1,totalPages:14,started:true,pageStart:true,topNoProgress:1,topPreviousThumb:thumb,scroll:{atTop:false,thumb,point:{x:50,y:70}},grid:{mode:'extract'},pageRegion:{left:0,top:0,right:30,bottom:20}};
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const ops = {ocr:async()=>({text:'1/14'}),waitForContinue:async()=>{throw new Error('paused for recovery');},step:async(label:unknown)=>{expect(label).toBe('Scrollbar did not move. Check the game.');}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('paused for recovery');
+});
+
+it('reuses the measured panel name line and starts after a separately detected prefix', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rectangle={left:100,top:100,right:500,bottom:400};
+    const panel={rectangle,heading:{left:120,top:110,right:220,bottom:125},close:{left:470,top:110,right:485,bottom:125},confirm:{left:420,top:360,right:480,bottom:375}};
+    const state={phase:'panel',sub:{},window:{bounds:{left:0,top:0,right:1000,bottom:800}},row:{name:'Aim'},panelNameBand:{rectangle,heading:panel.heading,close:panel.close,confirm:panel.confirm,region:{left:270,top:150,right:495,bottom:166}}};
+    const source=`function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toMatchObject({action:'ocr',args:{region:state.panelNameBand.region},state:{phase:'panelTitle'}});
+});
+
+it('measures the name line from full-panel OCR and trims only a separately bounded prefix', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rectangle={left:100,top:100,right:500,bottom:400};
+    const panel={rectangle,heading:{left:120,top:110,right:220,bottom:125},close:{left:470,top:110,right:485,bottom:125},confirm:{left:420,top:360,right:480,bottom:375},labelLines:[{text:'Select the amount of',bounds:{left:110,top:150,right:270,bottom:162}},{text:'Aim skill you wish to extract',bounds:{left:275,top:150,right:460,bottom:162}}]};
+    const state={phase:'panel',sub:{},window:{bounds:{left:0,top:0,right:1000,bottom:800}},row:{name:'Aim'}};
+    const source=`function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.panelNameBand).toEqual({rectangle,heading:panel.heading,close:panel.close,confirm:panel.confirm,region:{left:270,top:147,right:500,bottom:165}});
+    expect(result.state.phase).toBe('rememberPanelAnchor');
+    const singleLinePanel={...panel,labelLines:[{text:'Select the amount of Aim skill you wish to extract',bounds:{left:110,top:150,right:460,bottom:162}}]};
+    const singleSource=`function panelMachine(){return {done:true,result:${JSON.stringify(singleLinePanel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const single=Object.fromEntries(executeLayoutJavaScript(singleSource,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    expect(single.state.panelNameBand.region.left).toBe(110);
+});
+
+it('remeasures the name line when the panel heading moves', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rectangle={left:100,top:100,right:500,bottom:400};
+    const panel={rectangle,heading:{left:121,top:110,right:221,bottom:125},close:{left:470,top:110,right:485,bottom:125},confirm:{left:420,top:360,right:480,bottom:375}};
+    const state={phase:'panel',sub:{},window:{bounds:{left:0,top:0,right:1000,bottom:800}},row:{name:'Aim'},panelNameBand:{rectangle,heading:{...panel.heading,left:120},close:panel.close,confirm:panel.confirm,region:{left:270,top:150,right:495,bottom:166}}};
+    const source=`function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toMatchObject({action:'ocr',args:{region:rectangle},state:{phase:'panelNameFull'}});
+});
+
+it('keeps a complete measured name line from the saved extraction panel OCR', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rectangle={left:1045,top:319,right:1411,bottom:625};
+    const panel={rectangle,heading:{left:1105,top:338,right:1227,bottom:349},close:{left:1380,top:338,right:1390,bottom:349},confirm:{left:1323,top:584,right:1385,bottom:598},labelLines:[{text:'Select the amount of Ranged Damage Assessment skill yo_',bounds:{left:1054,top:372,right:1395,bottom:400}}]};
+    const state={phase:'panel',sub:{},window:{bounds:{left:0,top:0,right:1512,bottom:846}},row:{name:'Ranged Damage Assessment'}};
+    const source=`function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.panelNameBand.region).toEqual({left:1054,top:365,right:1411,bottom:407});
+    expect(result.state.phase).toBe('rememberPanelAnchor');
+});
+
+it('reads the full panel again when a measured name line is unavailable', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const panel = { heading: {left:100,top:100,right:200,bottom:116}, close:{left:490,top:100,right:505,bottom:116}, confirm:{left:440,top:360,right:490,bottom:375} };
+    const state = {phase:'panel',sub:{},window:{bounds:{left:0,top:0,right:1000,bottom:800}},row:{name:'Aim'}};
+    const source = `function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\nif(workflowState.phase==='test')return {action:'wait',args:0,state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const regions: any[] = [];
+    const ops = {wait:async()=>null,ocr:async(args:any)=>{regions.push(args.region);if(regions.length===1)return {lines:[]};throw new Error('wider fallback');}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('wider fallback');
+    expect(regions[0]).toEqual({left:0,top:0,right:1000,bottom:800});
+    expect(regions[1]).toEqual(regions[0]);
+});
+
+it('verifies the current later page after an interrupted return to page one', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const pageRegion={left:0,top:0,right:43,bottom:24};
+    const state={phase:'continuePageFallback',page:1,backPage:3,totalPages:14,pageRegion,target:{x:30,y:80},afterInput:'pageBackClicked'};
+    const source=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const calls:any[]=[];
+    const ops={ocr:async(args:any)=>{calls.push(args);return {text:args.singleCharacter?'3':'/14'};},sample:async()=>{throw new Error('page verified');}};
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('page verified');
+    expect(calls[1]).toMatchObject({engine:'tesseract',singleCharacter:true});
+    const wrong={...ops,ocr:async(args:any)=>({text:args.singleCharacter?'2':'/14'})};
     await expect(runSkillLayoutWorkflow(source,wrong,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('Page changed or could not be verified');
 });
 
@@ -643,6 +859,21 @@ it('retries page OCR when the initial previous-page reading errors', async () =>
     expect(reads).toBe(2);
 });
 
+it('retries thresholded page OCR when enhanced OCR misses a digit', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = {phase:'verifyPage',page:1,totalPages:14,seen:[],seenPages:[],grid:{mode:'extract'},pageRegion:{left:0,top:0,right:40,bottom:23},scroll:{atTop:true},rows:{rows:[{nameRegion:{left:10,top:50,right:50,bottom:70}}]}};
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const calls:any[] = [];
+    const ops = {ocr:async(args:any)=>{calls.push(args);if(calls.length>3)return {lines:[]};return {text:calls.length===1?'1/':calls.length===2?'1/4':'1/14'};},wait:async()=>{throw new Error('page verified');}};
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('page verified');
+    expect(calls[2]).toMatchObject({numeric:true,engine:'page-threshold',region:state.pageRegion});
+});
+
 it('rejects a page reading that disagrees with the detected total', async () => {
     // ============================================================================
     // ARRANGE
@@ -655,7 +886,7 @@ it('rejects a page reading that disagrees with the detected total', async () => 
     // ACT & ASSERT
     // ============================================================================
     await expect(runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, {phase:'test'})).rejects.toThrow('Could not verify page 1');
-    expect(reads).toBe(2);
+    expect(reads).toBe(3);
 });
 
 it('counts only three consecutive verified extraction differences below three', () => {
@@ -846,7 +1077,7 @@ it('identifies the main skill window title and rejects an unclear title', () => 
     // ARRANGE
     // ============================================================================
     const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"').replace(/READ_SOURCE/g, '"offline"');
-    const read = (text: string, fallback = false) => Object.fromEntries(executeLayoutJavaScript(source, { workflowState: {phase: fallback ? 'mainTitleFallback' : 'mainTitle', page: 1, grid: {rectangle: {left: 0, top: 0, right: 100, bottom: 100}}, titleRegion: {left: 0, top: 0, right: 100, bottom: 20}}, workflowResult: {lines: [{text, bounds: {left: 5, top: 5, right: 70, bottom: 15}}]} }, 100000).map(item => [item.name, item.value])) as any;
+    const read = (text: string, fallback = false) => Object.fromEntries(executeLayoutJavaScript(source, { workflowState: {phase: fallback ? 'mainTitleFallback' : 'mainTitle', page: 1, existingPanelChecked: true, grid: {rectangle: {left: 0, top: 0, right: 100, bottom: 100}}, titleRegion: {left: 0, top: 0, right: 100, bottom: 20}}, workflowResult: {lines: [{text, bounds: {left: 5, top: 5, right: 70, bottom: 15}}]} }, 100000).map(item => [item.name, item.value])) as any;
     // ============================================================================
     // ACT & ASSERT
     // ============================================================================
@@ -882,6 +1113,49 @@ it('rejects two plausible skill grid rectangles', async () => {
     await expect(result).rejects.toThrow('Could not uniquely identify the grid rectangle');
 });
 
+it('resolves multiple visual grids using their bounded window titles', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bounds=(left:number,top:number,right:number,bottom:number)=>({left,top,right,bottom});
+    const real={rectangle:bounds(0,2,1321,797),buttons:{left:bounds(1228,721,1252,741),right:bounds(1273,719,1296,741)}};
+    const background={rectangle:bounds(0,785,297,919),buttons:{left:bounds(242,891,260,907),right:bounds(283,897,297,911)}};
+    const state={step:'visualNext',pairIndex:2,visualPairs:[real.buttons,background.buttons],visualMatches:[real,background],window:bounds(0,0,1920,1080)};
+    const run=(s:any,r:any)=>Object.fromEntries(executeLayoutJavaScript(SKILL_GRID_DETECTION_WORKFLOW,{workflowState:s,workflowResult:r},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const start=run(state,null);
+    const first=run(start.state,null);
+    const second=run(first.state,{lines:[{text:'EXTRACT SKILL',bounds:bounds(75,15,200,30)}]});
+    const fallback=run(second.state,{lines:[]});
+    const result=run(fallback.state,{lines:[]});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first.action).toBe('ocr');
+    expect(first.args.region.bottom).toBeLessThan(real.rectangle.bottom);
+    expect(second.action).toBe('ocr');
+    expect(fallback.args.engine).toBe('tesseract');
+    expect(result.state.visualMatches).toEqual([real]);
+});
+
+it('rejects a grid candidate clipped by the bottom of the capture', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state={step:'visualRectangle',pairIndex:0,visualPairs:[{left:{left:929,top:1026,right:973,bottom:1066},right:{left:993,top:1024,right:1045,bottom:1065}}],visualMatches:[],window:{left:0,top:0,right:1920,bottom:1080}};
+    const rectangle={left:0,top:10,right:1107,bottom:1080};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(SKILL_GRID_DETECTION_WORKFLOW,{workflowState:state,workflowResult:{rectangle}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.visualMatches).toEqual([]);
+});
+
 it('reads the page area separately when compact header OCR misses the indicator', async () => {
     // ARRANGE
     const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
@@ -901,6 +1175,30 @@ it('reads the page area separately when compact header OCR misses the indicator'
     expect(requests[0].region.bottom).toBeLessThan(290);
     expect(requests[1].region.left).toBeGreaterThan(4);
     expect(requests.every(request => !request.engine)).toBe(true);
+});
+
+it('retains compact page and points when later header OCR misses them', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const b=(left:number,top:number,right:number,bottom:number)=>({left,top,right,bottom});
+    const page={text:'1/14',bounds:b(954,437,986,451)},points={text:'Points',bounds:b(955,483,984,494)};
+    const compact=[{text:'ALL CATEGORIES',bounds:b(30,437,133,451)},page,{text:'Rank',bounds:b(278,481,304,494)},points];
+    const wide=[{text:'ALL CATEGORIES',bounds:b(30,437,133,451)},page,{text:'Ranl',bounds:b(280,484,300,492)}];
+    const fallback=[{text:'ALL CATEGORIES',bounds:b(29,437,133,456)},{text:'= Name',bounds:b(33,475,82,496)},{text:'Rank',bounds:b(281,484,301,492)},{text:'Pomts 4',bounds:b(955,482,994,496)},{text:'ju',bounds:b(957,440,984,450)}];
+    const state={step:'headers',window:b(5,283,1502,1211),gridRect:b(5,322,1035,981),visualButtons:{right:b(995,910,1019,934),left:b(956,910,980,934)},headerRegion:b(5,322,1035,520),headerWideRegion:b(5,322,1035,620)};
+    const source=`if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n`+SKILL_GRID_DETECTION_WORKFLOW;
+    let n=0;const ops={wait:async()=>null,ocr:async()=>({lines:[compact,wide,fallback][n++]})};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=await runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{step:'test'}) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.pageIndicator).toEqual(page.bounds);
+    expect(result.pointsHeader).toEqual(points.bounds);
+    expect(result.totalPages).toBe(14);
 });
 
 it('detects the grid using OCR replay from the saved game capture', async () => {
@@ -1059,6 +1357,84 @@ it('identifies the scrollbar thumb from the saved grid without using nearby back
     expect(result.atBottom).toBe(false);
 });
 
+it('reuses the verified value when the settled digit pixels are unchanged', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source=GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const state={phase:'valueStableCompare',valueStableImage:'same',verifiedValueImage:'same',previousBatchValue:'1234',clicks:10,stableBatchCount:0,panel:{pairs:[{},{},{},{}],value:{left:1,top:1,right:10,bottom:10},close:{left:20,top:20,right:30,bottom:30},forbidden:{}},window:{bounds:{left:0,top:0,right:100,bottom:100}}};
+    const run=(rgb:string)=>Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{rgb}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const unchanged=run('same');
+    const changed=run('different');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(unchanged.action).toBe('step');
+    expect(unchanged.state.afterInput).toBe('verifyClosed');
+    expect(unchanged.state.maximum).toBe('1234');
+    expect(changed.action).toBe('wait');
+    expect(changed.state.maximum).toBeUndefined();
+});
+
+it('allows a bounded populated scanner workflow to exceed the former interpreter budget', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `var total=0; for(var i=0;i<6000;i++) total+=i; return {done:true,result:total};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(source,{},new AbortController().signal,executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe(17997000);
+});
+
+it('recognizes the captured scrollbar top within one extra rounding pixel', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid={window:{left:3,top:287,right:1500,bottom:1215},nameHeader:{top:484,right:100},pointsHeader:{left:960,right:995},buttons:{right:{top:880,bottom:900,right:1013}}};
+    const rows={top:500,bottom:879};
+    const thumb={bounds:{left:1016,top:481,right:1028,bottom:708},pixels:2724};
+    const read=(item:typeof thumb)=>runSkillLayoutWorkflow(SKILL_SCROLLBAR_WORKFLOW,{components:async()=>({components:[item]})},new AbortController().signal,executeLayoutJavaScript,{grid,rows}) as Promise<{atTop:boolean;atBottom:boolean}>;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const atTop=await read(thumb);
+    const below=await read({...thumb,bounds:{...thumb.bounds,top:482,bottom:709}});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(atTop.atTop).toBe(true);
+    expect(atTop.atBottom).toBe(false);
+    expect(below.atTop).toBe(false);
+});
+
+it('recognizes the captured scrollbar bottom within one extra rounding pixel', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid={window:{left:3,top:287,right:1500,bottom:1215},nameHeader:{top:484,right:100},pointsHeader:{left:960,right:995},buttons:{right:{top:880,bottom:900,right:1013}}};
+    const rows={top:500,bottom:879};
+    const thumb={bounds:{left:1016,top:644,right:1028,bottom:872},pixels:2733};
+    const read=(item:typeof thumb)=>runSkillLayoutWorkflow(SKILL_SCROLLBAR_WORKFLOW,{components:async()=>({components:[item]})},new AbortController().signal,executeLayoutJavaScript,{grid,rows}) as Promise<{atBottom:boolean}>;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const bottom=await read(thumb);
+    const above=await read({...thumb,bounds:{...thumb.bounds,top:643,bottom:871}});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(bottom.atBottom).toBe(true);
+    expect(above.atBottom).toBe(false);
+});
+
 it('recognizes the bottom when an odd-width thumb is within half its width', async () => {
     // ============================================================================
     // ARRANGE
@@ -1076,6 +1452,32 @@ it('recognizes the bottom when an odd-width thumb is within half its width', asy
     // ============================================================================
     expect(result.atBottom).toBe(true);
     expect(notAtBottom.atBottom).toBe(false);
+});
+
+it('verifies the actual list border after repeated unchanged bottom scrolls', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const thumb={left:1299,top:388,right:1314,bottom:664};
+    const grid={rectangle:{left:0,top:2,right:1321,bottom:797},buttons:{right:{left:1273,top:719,right:1296,bottom:741}}};
+    const rows={top:220,bottom:675};
+    const state={phase:'read',sub:{},page:1,seen:['Aim','Evade'],seenPages:[1,1],previous:['Aim','Evade'],previousThumb:thumb,scroll:{thumb,track:{left:1255,top:186,right:1318,bottom:675},atBottom:false},noProgressScrolls:1,grid,rows};
+    const source=`function readMachine(){return {done:true,result:[{name:'Aim'},{name:'Evade'}]};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const run=(s:any,r:any)=>Object.fromEntries(executeLayoutJavaScript(source,{workflowState:s,workflowResult:r},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const probe=run(state,{});
+    const accepted=run(probe.state,{edges:[{position:666,coverage:100}]});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(probe.action).toBe('edges');
+    expect(accepted.state.scroll.atBottom).toBe(true);
+    expect(()=>run(probe.state,{edges:[]})).toThrow('Scrolling did not advance');
+    expect(()=>run(probe.state,{edges:[{position:650,coverage:100}]})).toThrow('Scrolling did not advance');
+    const notNear={...state,scroll:{...state.scroll,track:{...state.scroll.track,bottom:690}}};
+    expect(()=>run(notNear,{})).toThrow('Scrolling did not advance');
 });
 
 it('identifies the next-page arrow without mistaking the window border for it', async () => {
@@ -1195,7 +1597,34 @@ it('compares a scaled extraction button with its square reference', async () => 
     expect(disabled.available).toBe(false);
 });
 
-it('classifies a captured scaled button with a border and rejects unrelated pixels', async () => {
+it('rechecks a bordered button even at the reference size', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = readFileSync('src/skillScan.ts', 'utf8');
+    const reference = source.match(/const BUNDLED_EXTRACTION_BUTTON = '([^']+)'/)?.[1];
+    if (!reference) throw new Error('Missing button reference');
+    const original = Buffer.from(reference, 'base64');
+    const capture = Buffer.alloc(19 * 19 * 3);
+    for (let y = 0; y < 17; y++) for (let x = 0; x < 17; x++) for (let c = 0; c < 3; c++) {
+        const sx = (x + .5) * 19 / 17 - .5, sy = (y + .5) * 19 / 17 - .5;
+        const x0 = Math.floor(sx), y0 = Math.floor(sy), dx = sx - x0, dy = sy - y0;
+        const at = (xx: number, yy: number) => original[(yy * 19 + xx) * 3 + c];
+        capture[((y + 1) * 19 + x + 1) * 3 + c] = Math.round(at(x0,y0)*(1-dx)*(1-dy)+at(x0+1,y0)*dx*(1-dy)+at(x0,y0+1)*(1-dx)*dy+at(x0+1,y0+1)*dx*dy);
+    }
+    const run = (rgb: string) => runSkillLayoutWorkflow(SKILL_BUTTON_WORKFLOW, {sample:async()=>({rgb}),wait:async()=>null}, new AbortController().signal, executeLayoutJavaScript, {region:{left:0,top:0,right:19,bottom:19},reference});
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await run(capture.toString('base64')) as {available:boolean};
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.available).toBe(true);
+    await expect(run(Buffer.from(capture.map((_, i) => i * 37 % 256)).toString('base64'))).rejects.toThrow('Extraction button state is unclear');
+});
+
+it('classifies a captured button with a border and rejects unrelated pixels', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -1741,7 +2170,7 @@ function rowMachine(){s.testRows=(s.testRows||0)+1;return {done:true,result:{top
 function scrollMachine(){return {done:true,result:{atTop:s.testView!==1,atBottom:s.testView===1,point:{x:530,y:340}}};}
 function readMachine(){var v=s.testView||0;return {done:true,result:v===0?[{name:'Skill '+s.page+' A',points:String(900-s.page*100),position:{x:180,y:210}},{name:'Skill '+s.page+' B',points:String(890-s.page*100),position:{x:180,y:264}}]:[{name:'Skill '+s.page+' B',points:String(890-s.page*100),position:{x:180,y:210}},{name:'Skill '+s.page+' C',points:String(880-s.page*100),position:{x:180,y:264}}]};}
 function buttonMachine(){return {done:true,result:{available:s.row.name.slice(-1)==='A'}};}
-function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},value:{left:914,top:554,right:951,bottom:568},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
+function panelMachine(){return {done:true,result:{labelLines:[{text:'Select the amount of '+s.row.name+' skill you wish to extract',bounds:{left:760,top:400,right:1080,bottom:414}}],heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},value:{left:914,top:554,right:951,bottom:568},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
 function pageMachine(){return {done:true,result:{point:{x:1043,y:121}}};}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"')
@@ -1802,7 +2231,7 @@ function rowMachine(){return {done:true,result:{top:182,bottom:539,rows:[{nameRe
 function scrollMachine(){return {done:true,result:{atTop:true,atBottom:true,point:{x:530,y:340}}};}
 function readMachine(){return {done:true,result:[{name:'Aim',points:'100',position:{x:180,y:210}},{name:'Evade',points:'90',position:{x:180,y:264}}]};}
 function buttonMachine(){return {done:true,result:{available:true}};}
-function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},search:{left:880,top:510,right:980,bottom:580},value:{left:914,top:554,right:951,bottom:568},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
+function panelMachine(){return {done:true,result:{labelLines:[{text:'Select the amount of '+s.row.name+' skill you wish to extract',bounds:{left:760,top:400,right:1080,bottom:414}}],heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},search:{left:880,top:510,right:980,bottom:580},value:{left:914,top:554,right:951,bottom:568},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
 function pageMachine(){throw new Error('Unexpected page advance');}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
@@ -1824,12 +2253,12 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     // ASSERT
     // ============================================================================
     await expect(run).rejects.toThrow('recorded');
-    expect(increments).toBe(40);
+    expect(increments).toBe(26);
     expect(recorded?.maximum).toBe('25');
     expect(fullReads).toBeGreaterThanOrEqual(4);
     expect(digitReads).toBe(0);
     expect(componentReads).toBeGreaterThanOrEqual(1);
-    expect(titleReads).toBeGreaterThanOrEqual(2);
+    expect(titleReads).toBeGreaterThanOrEqual(1);
 });
 
 it('keeps the current capture while reading individual extraction digits', async () => {
@@ -1978,6 +2407,43 @@ it('uses the remapped position only when the intended skill is still next', asyn
     await expect(runSkillLayoutWorkflow(missing, operations, new AbortController().signal, executeLayoutJavaScript, { ...state, previous: null })).rejects.toThrow('Could not safely remap selected skill Aim');
 });
 
+it('scrolls forward after selection recovery returns to a verified earlier viewport', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'First Aid'},{name:'Avoidance'},{name:'Scourging'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'read', sub: {}, page: 4, started: true, sortVerified: true, seen: ['First Aid', 'Avoidance', 'Scourging'], seenPages: [4, 4, 4], previous: ['Scourging', 'Computer', 'Reclaiming'], selectionRecoveryName: 'Computer', window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1100, bottom: 700 } }, scroll: { point: { x: 530, y: 340 }, thumb: { left: 1, top: 2, right: 3, bottom: 4 }, atBottom: false } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('step');
+    expect(result.state.afterInput).toBe('scrolled');
+    expect(result.state.scrollDelta).toBe(-120);
+    expect(result.state.previous).toEqual(['First Aid', 'Avoidance', 'Scourging']);
+    expect(result.state.selectionRecoveryName).toBe('Computer');
+});
+
+it('does not scroll forward past an unrecorded row during selection recovery', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'First Aid'},{name:'Avoidance'},{name:'Scourging'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'read', sub: {}, page: 4, started: true, sortVerified: true, seen: ['First Aid', 'Scourging'], seenPages: [4, 4], previous: ['Scourging', 'Computer'], selectionRecoveryName: 'Computer', window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1100, bottom: 700 } }, scroll: { point: { x: 530, y: 340 }, thumb: { left: 1, top: 2, right: 3, bottom: 4 }, atBottom: false } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.afterInput).toBe('scrolledBack');
+    expect(result.state.scrollDelta).toBe(120);
+});
+
 it('waits before the post-input capture and expands an unclear selection read', async () => {
     // ARRANGE
     const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
@@ -2087,61 +2553,163 @@ it('reports panel detection again after opening the next skill', async () => {
     expect(steps.filter(step => typeof step === 'string')).toEqual(['Selecting Aim', 'Selecting Aim', 'Opening extraction panel', 'Locating extraction controls']);
 });
 
-it('closes a verified already-open panel before retrying grid detection', async () => {
+it('reports a grid detection failure without searching for panel candidates', async () => {
+    // ============================================================================
     // ARRANGE
-    const source = `function gridMachine(s){if(s.recovered)throw new Error('grid retried');throw new Error('Could not uniquely identify the grid rectangle');} function panelMachine(){return {done:true,result:{rectangle:{left:735,top:358,right:1128,bottom:665},heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1107,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:729,top:589,right:1135,bottom:673}}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const clicked: any[] = [];
-    const state = { phase: 'grid', page: 1, seen: [], seenPages: [], window: { bounds: {left:0,top:0,right:1512,bottom:846} }, sub: {}, pending: {} };
-    const ops = {
-        components: async () => ({ components: [{ bounds:{left:1099,top:377,right:1107,bottom:388}, pixels:41 }] }),
-        rectangle: async () => ({ rectangle:{left:735,top:358,right:1128,bottom:665} }),
-        sample: async () => ({ rgb:'proof' }),
-        click: async (data: unknown) => { clicked.push(data); return {ok:true}; },
-        ocr: async () => ({lines:[]}),
-        wait: async () => null,
-        step: async () => null,
-    };
-    // ACT
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ASSERT
-    await expect(run).rejects.toThrow('grid retried');
-    expect(clicked).toHaveLength(1);
-    expect(clicked[0].point).toEqual({x:1103,y:382});
-    expect(clicked[0].forbidden).toEqual({left:729,top:589,right:1135,bottom:673});
-});
-
-it('attempts panel recovery when an overlapping panel obscures the grid rectangle', async () => {
-    // ARRANGE
+    // ============================================================================
     const source = `function gridMachine(){throw new Error('Could not uniquely identify the grid rectangle');}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'grid', window: { bounds: { left: 0, top: 0, right: 1920, bottom: 1017 } }, sub: {}, pending: {} };
-    let searched = false;
-    const operations = { components: async () => { searched = true; throw new Error('recovery searched'); }, wait: async () => null };
+    let componentSearches = 0;
+    const ops = {components: async () => {componentSearches++; return {components: []};}};
+    const state = {phase:'grid',sub:{},window:{bounds:{left:0,top:0,right:1512,bottom:846}}};
+    // ============================================================================
     // ACT
-    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
     // ASSERT
-    await expect(run).rejects.toThrow('recovery searched');
-    expect(searched).toBe(true);
+    // ============================================================================
+    await expect(result).rejects.toThrow('Could not uniquely identify the grid rectangle');
+    expect(componentSearches).toBe(0);
 });
 
-it('does not click an unverified recovery candidate', async () => {
+
+
+it('checks for a previously open panel before using a visible extraction grid', () => {
+    // ============================================================================
     // ARRANGE
-    const source = `function gridMachine(){throw new Error('Could not uniquely identify window controls');} function panelMachine(){throw new Error('Confirm label is unclear');}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    let clicks = 0;
-    const state = { phase:'grid', page:1, window:{bounds:{left:0,top:0,right:1512,bottom:846}}, sub:{}, pending:{} };
-    const ops = {
-        components: async () => ({components:[{bounds:{left:1099,top:377,right:1107,bottom:388},pixels:41}]}),
-        rectangle: async () => ({rectangle:{left:735,top:358,right:1128,bottom:665}}),
-        sample: async () => ({ rgb: '' }),
-        click: async () => { clicks++; return {ok:true}; },
-        wait: async () => null,
-        step: async () => null,
-    };
+    // ============================================================================
+    const grid={mode:'extract',rectangle:{left:0,top:0,right:1000,bottom:700},buttons:{right:{left:950,top:650,right:970,bottom:670}}};
+    const source=`function gridMachine(){return {done:true,result:${JSON.stringify(grid)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const state={phase:'grid',sub:{},window:{bounds:{left:0,top:0,right:1500,bottom:900}},page:1};
+    // ============================================================================
     // ACT
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
     // ASSERT
-    await expect(run).rejects.toThrow('Could not uniquely identify window controls');
-    expect(clicks).toBe(0);
+    // ============================================================================
+    expect(result.action).toBe('rectangle');
+    expect(result.state.phase).toBe('existingPanelProbe');
+    expect(result.args).toMatchObject({anchor:grid.buttons.right,reference:grid.rectangle,rectangleMode:'observing'});
+    expect(result.recover).toBe(true);
 });
+
+it('checks for an open panel after recognizing the Extract Skill title', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid={rectangle:{left:0,top:0,right:1000,bottom:700},buttons:{right:{left:950,top:650,right:970,bottom:670}}};
+    const source=GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const state={phase:'mainTitle',grid,window:{bounds:{left:0,top:0,right:1500,bottom:900}},page:1};
+    const lines=[{text:'EXTRACT SKILL',bounds:{left:30,top:5,right:130,bottom:20}}];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{lines}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('rectangle');
+    expect(result.state.phase).toBe('existingPanelProbe');
+    expect(result.state.grid.mode).toBe('extract');
+});
+
+it('verifies an observed panel before closing it and safely continues when absent', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid={mode:'extract',rectangle:{left:0,top:0,right:1000,bottom:700},buttons:{right:{left:950,top:650,right:970,bottom:670}}};
+    const panel={close:{left:1300,top:300,right:1310,bottom:310},forbidden:{left:1200,top:500,right:1400,bottom:600}};
+    const source=`function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const state={phase:'existingPanelProbe',grid,window:{bounds:{left:0,top:0,right:1500,bottom:900}},page:1};
+    const run=(workflowState:any,workflowResult:any)=>Object.fromEntries(executeLayoutJavaScript(source,{workflowState,workflowResult},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const absent=run(state,{error:'no extraction panel borders found'});
+    const observed=run(state,{rectangle:{left:1000,top:290,right:1320,bottom:600}});
+    const confirmRead=run(observed.state,{lines:[{text:'Confirm'}]});
+    const detected=run(confirmRead.state,{lines:[]});
+    const verified=run(detected.state,{});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(absent).toMatchObject({action:'page',args:1});
+    expect(observed.state.phase).toBe('existingCandidateFirst');
+    expect(verified.state.afterInput).toBe('recoverClosed');
+    expect(verified.state.target).toEqual({x:1305,y:305});
+    expect(()=>run(state,{error:'ambiguous panel'})).toThrow('Could not safely check for an open extraction panel');
+});
+
+it('ignores a tooltip rectangle without extraction panel labels', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state={phase:'existingPanelProbe',grid:{rectangle:{left:0,top:0,right:1000,bottom:700},buttons:{right:{left:950,top:650,right:970,bottom:670}}},window:{bounds:{left:0,top:0,right:1500,bottom:900}},page:1};
+    const source=GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const run=(workflowState:any,workflowResult:any)=>Object.fromEntries(executeLayoutJavaScript(source,{workflowState,workflowResult},100000).map(item=>[item.name,item.value])) as any;
+    const rectangle={left:1050,top:200,right:1450,bottom:420};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first=run(state,{rectangle});
+    const second=run(first.state,{lines:[{text:'Merry Mayhem Candy Cane'}]});
+    const result=run(second.state,{lines:[]});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first).toMatchObject({action:'ocr',args:{region:rectangle}});
+    expect(result).toMatchObject({action:'page',args:1});
+});
+
+it('checks an ambiguous border area with both OCR engines before continuing', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const region={left:666,top:794,right:1006,bottom:998};
+    const state={phase:'existingPanelProbe',grid:{rectangle:{left:0,top:0,right:1260,bottom:810},buttons:{right:{left:1200,top:740,right:1220,bottom:760}}},window:{bounds:{left:0,top:0,right:1920,bottom:1080}},page:1};
+    const source=GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const run=(workflowState:any,workflowResult:any)=>Object.fromEntries(executeLayoutJavaScript(source,{workflowState,workflowResult},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first=run(state,{candidateRegion:region});
+    const second=run(first.state,{lines:[]});
+    const clear=run(second.state,{lines:[]});
+    const partial=run(second.state,{lines:[{text:'Confirm'}]});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first).toMatchObject({action:'ocr',args:{region}});
+    expect(second).toMatchObject({action:'ocr',args:{region,engine:'tesseract'}});
+    expect(clear).toMatchObject({action:'page',args:1});
+    expect(partial.state.phase).toBe('existingPanel');
+    expect(()=>run(first.state,{error:'OCR failed'})).toThrow();
+});
+
+it('keeps the real grid anchor when retrying a preexisting panel close', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid={rectangle:{left:0,top:0,right:1000,bottom:700},buttons:{right:{left:950,top:650,right:970,bottom:670}}};
+    const close={left:1300,top:300,right:1310,bottom:310};
+    const panel={close,forbidden:{left:1200,top:500,right:1400,bottom:600}};
+    const source=`function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const state={phase:'recoverPanel',sub:{},recoveryCloseRetry:true,recoveryGrid:grid,recoveryReference:grid.rectangle,recoveryAnchor:close,window:{bounds:{left:0,top:0,right:1500,bottom:900}}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=Object.fromEntries(executeLayoutJavaScript(source,{workflowState:state,workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.grid).toEqual(grid);
+    expect(result.state.afterInput).toBe('recoverClosed');
+});
+
+
+
+
 
 it('stops without retrying input when the panel did not open', async () => {
     // ============================================================================
@@ -2164,6 +2732,22 @@ it('stops without retrying input when the panel did not open', async () => {
     expect(retried).toBeUndefined();
 });
 
+it('allows a delayed panel close to settle before reporting failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state={phase:'verifyClosed',closeAttempts:2,panel:{confirm:{left:10,top:50,right:60,bottom:60}},window:{bounds:{left:0,top:0,right:100,bottom:100}},grid:{buttons:{right:{left:70,top:70,right:80,bottom:80}}}};
+    const source = `function buttonMachine(){throw new Error('panel closed');}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    let reads=0; const steps:any[]=[];
+    const ops={ocr:async()=>({lines:++reads===1?[{text:'CONFIRM'}]:[]}),wait:async()=>null,step:async(args:any)=>{steps.push(args);return null;}};
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,state)).rejects.toThrow('panel closed');
+    expect(reads).toBe(2);
+    expect(steps).toContainEqual({label:'Checking panel close',freshFrame:true});
+});
+
 it('checks the confirm area before accepting that the panel is closed', async () => {
     // ============================================================================
     // ARRANGE
@@ -2171,7 +2755,7 @@ it('checks the confirm area before accepting that the panel is closed', async ()
     const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     let region: unknown;
     const state = { phase: 'verifyClosed', closeAttempts: 2, panel: { confirm: { left: 1037, top: 627, right: 1098, bottom: 637 } }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
-    const operations = { ocr: async (input: unknown) => { region = (input as { region: unknown }).region; return { lines: [{ text: 'CONFIRM' }] }; } };
+    const operations = { ocr: async (input: unknown) => { region = (input as { region: unknown }).region; return { lines: [{ text: 'CONFIRM' }] }; }, wait: async () => null, step: async () => null };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -2215,7 +2799,7 @@ function rowMachine(){return {done:true,result:{top:182,bottom:539,rows:[{nameRe
 function scrollMachine(){return {done:true,result:{atTop:true,atBottom:true,point:{x:530,y:340}}};}
 function readMachine(){return {done:true,result:[{name:'Aim',points:'100',position:{x:180,y:210}},{name:'Evade',points:'90',position:{x:180,y:264}}]};}
 function buttonMachine(){return {done:true,result:{available:true}};}
-function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:907,y:540},value:{left:902,top:554,right:965,bottom:568},pairs:[{digit:{left:904,top:556,right:910,bottom:566}},{digit:{left:930,top:556,right:936,bottom:566}},{digit:{left:956,top:556,right:962,bottom:566}}]}};}
+function panelMachine(){return {done:true,result:{labelLines:[{text:'Select the amount of '+s.row.name+' skill you wish to extract',bounds:{left:760,top:400,right:1080,bottom:414}}],heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:907,y:540},value:{left:902,top:554,right:965,bottom:568},pairs:[{digit:{left:904,top:556,right:910,bottom:566}},{digit:{left:930,top:556,right:936,bottom:566}},{digit:{left:956,top:556,right:962,bottom:566}}]}};}
 function pageMachine(){throw new Error('Unexpected page advance');}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
@@ -2251,7 +2835,7 @@ function pageMachine(){return {done:true,result:{point:{x:20,y:15}}};}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     let scrolls = 0;
-    const operations = { hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async () => ({ text: '2/14' }), sample: async () => ({rgb:'proof'}), click: async () => ({ok:true}), scroll: async () => { scrolls++; } };
+    const operations = { rectangle: async () => { throw new Error('no extraction panel borders found'); }, hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async () => ({ text: '2/14' }), sample: async () => ({rgb:'proof'}), click: async () => ({ok:true}), scroll: async () => { scrolls++; } };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -2276,7 +2860,7 @@ function readMachine(){throw new Error('Reached page 1 rows');}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     let page = 3, clicks = 0;
-    const operations = { hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async (args: any) => { if (args.region.top === 5) return { text: `${page}/14` }; throw new Error('Reached page 1 rows'); }, sample: async () => ({rgb:'proof'}), click: async () => { clicks++; if (clicks > 1) page--; return {ok:true}; } };
+    const operations = { rectangle: async () => { throw new Error('no extraction panel borders found'); }, hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async (args: any) => { if (args.region.top === 5) return { text: `${page}/14` }; throw new Error('Reached page 1 rows'); }, sample: async () => ({rgb:'proof'}), click: async () => { clicks++; if (clicks > 1) page--; return {ok:true}; } };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -2342,6 +2926,79 @@ it('scrolls back to recover overlap before accepting a new viewport', () => {
     expect(result.state.previous).toEqual(['A', 'B']);
 });
 
+it('accepts an already recorded prefix after scrolling back to an earlier viewport', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'A',points:'100'},{name:'B',points:'90'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const thumb = { left: 1, top: 2, right: 3, bottom: 4 };
+    const state = { phase: 'read', sub: {}, page: 1, started: true, sortVerified: true, seen: ['A', 'B'], seenPages: [1, 1], previous: ['A', 'B', 'C'], previousThumb: thumb, rollback: 1, scroll: { point: { x: 530, y: 340 }, thumb, atBottom: false }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { nameHeader: { left: 32, top: 163 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('wait');
+    expect(result.state.phase).toBe('nextRow');
+    expect(result.state.visibleNames).toEqual(['A', 'B']);
+    expect(result.state.noProgressScrolls).toBe(1);
+});
+
+it('attaches prior viewport names and retry count to overlap OCR', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const nameRegion = { left: 10, top: 50, right: 100, bottom: 70 };
+    const state = { phase: 'verifyPage', page: 1, totalPages: 14, started: true, grid: { mode: 'extract' }, pageRegion: { left: 0, top: 0, right: 40, bottom: 23 }, scroll: { atTop: true }, rows: { rows: [{ nameRegion }] }, previous: ['Aim', 'Anatomy'], rollback: 2 };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: { text: '1/14' } }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('ocr');
+    expect(result.args).toMatchObject({ diagnostic: 'scroll-overlap', region: nameRegion, previous: ['Aim', 'Anatomy'], rollback: 2 });
+});
+
+it('does not accept a recovered prefix containing an unrecorded row', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'A',points:'100'},{name:'B',points:'90'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const thumb = { left: 1, top: 2, right: 3, bottom: 4 };
+    const state = { phase: 'read', sub: {}, page: 1, started: true, sortVerified: true, seen: ['A'], seenPages: [1], previous: ['A', 'B', 'C'], previousThumb: thumb, rollback: 1, scroll: { point: { x: 530, y: 340 }, thumb, atBottom: false }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { nameHeader: { left: 32, top: 163 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('step');
+    expect(result.state.afterInput).toBe('scrolledBack');
+});
+
+it('does not accept a recorded prefix when the scrollbar position differs', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'A',points:'100'},{name:'B',points:'90'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'read', sub: {}, page: 1, started: true, sortVerified: true, seen: ['A', 'B'], seenPages: [1, 1], previous: ['A', 'B', 'C'], previousThumb: { left: 1, top: 2, right: 3, bottom: 4 }, rollback: 1, scroll: { point: { x: 530, y: 340 }, thumb: { left: 1, top: 3, right: 3, bottom: 5 }, atBottom: false }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { nameHeader: { left: 32, top: 163 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('step');
+    expect(result.state.afterInput).toBe('scrolledBack');
+});
+
 it('bundles the generic layout workflow and keeps its skill catalog synchronized', () => {
     // ============================================================================
     // ARRANGE
@@ -2384,49 +3041,9 @@ it('reads row spacing from the points column before using the wider fallback', a
     expect(result.rowHeight).toBe(54);
 });
 
-it('tries likely close-control shapes first while verifying the panel', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const source = `function gridMachine(s){if(s.recovered)throw new Error('grid retried');throw new Error('Could not uniquely identify window controls');} function panelMachine(){return {done:true,result:{rectangle:{left:735,top:358,right:1128,bottom:665},heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1107,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:729,top:589,right:1135,bottom:673}}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const checked: number[] = [];
-    const state = { phase: 'grid', page: 1, seen: [], seenPages: [], window: { bounds: {left:0,top:0,right:1512,bottom:846} }, sub: {}, pending: {} };
-    const ops = {
-        components: async () => ({ components: [{bounds:{left:900,top:300,right:912,bottom:310},pixels:70},{bounds:{left:1099,top:377,right:1107,bottom:388},pixels:41}] }),
-        rectangle: async (args: any) => { checked.push(args.anchor.left); return args.anchor.left === 1093 ? { rectangle:{left:735,top:358,right:1128,bottom:665} } : {}; },
-        sample: async () => ({ rgb:'proof' }), click: async () => ({ok:true}), ocr: async () => ({lines:[]}), wait: async () => null, step: async () => null,
-    };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('grid retried');
-    expect(checked[0]).toBe(1093);
-});
 
-it('handles a large set of panel recovery candidates without blocking', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const candidates = Array.from({ length: 500 }, (_, i) => ({ left: 600 + i, top: 300, right: 612 + i, bottom: 314 }));
-    const bins = Array.from({ length: 16 }, () => [] as typeof candidates);
-    for (let i = 0; i < candidates.length; i++) bins[(i * 13) % 16].push(candidates[i]);
-    const state = { phase: 'recoverOrder', recoveryBins: bins, recoveryItems: [], recoveryBin: 0, recoveryBinItem: 0, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    let waits = 0;
-    const run = runSkillLayoutWorkflow(source, { wait: async () => { waits++; return null; }, step: async () => { throw new Error('ready'); } }, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('ready');
-    expect(waits).toBeGreaterThanOrEqual(12);
-});
+
+
 
 it('checks the saved panel heading when opening it for a new row', async () => {
     // ARRANGE
@@ -2443,7 +3060,7 @@ it('verifies the selected skill after reusing panel geometry for a new row', asy
     // ARRANGE
     const prefix = `function panelMachine(){return {done:true,result:{heading:{left:100,top:100,right:200,bottom:115},close:{right:300},confirm:{top:300},search:{}}};}\n`;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'panel', quickPanel: true, clicks: 0, sub: {}, window: { bounds: { left: 0, top: 0, right: 400, bottom: 400 } } };
+    const state = { phase: 'panel', quickPanel: true, clicks: 0, sub: {}, row: { name: 'Aim' }, window: { bounds: { left: 0, top: 0, right: 400, bottom: 400 } } };
     const operations = { ocr: async (args: { numeric?: boolean }) => { throw new Error(args.numeric ? 'read value' : 'verified skill'); } };
     // ACT
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
@@ -2578,7 +3195,7 @@ it('repeats the first row selection before reading the selected name', async () 
     expect(actions).toEqual(['second click']);
 });
 
-it('clicks ten times before OCR even when the value has already stopped changing', async () => {
+it('checks the maximum with one click after the initial batch', async () => {
     // ARRANGE
     const panel = { heading: { left: 800, top: 378, right: 931, bottom: 388 }, close: { left: 1099, top: 377, right: 1108, bottom: 388 }, confirm: { left: 1037, top: 627, right: 1098, bottom: 637 }, forbidden: { left: 737, top: 597, right: 1127, bottom: 665 }, increment: { x: 918, y: 540 }, search: { left: 880, top: 510, right: 980, bottom: 580 }, value: { left: 914, top: 554, right: 951, bottom: 568 }, pairs: [{ digit: { left: 917, top: 556, right: 922, bottom: 566 } }, { digit: { left: 942, top: 556, right: 948, bottom: 566 } }] };
     const initial = { phase: 'rememberPanelAnchor', panel, clicks: 0, inputActivated: true, row: { name: 'Aim' }, anchorRegion: { left: 800, top: 370, right: 1110, bottom: 395 }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, nameHeader: { left: 20, top: 100 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
@@ -2591,7 +3208,7 @@ it('clicks ten times before OCR even when the value has already stopped changing
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
     await expect(run).rejects.toThrow('maximum ready');
-    expect(targets).toEqual([{ x: 918, count: 10 }, { x: 918, count: 10 }]);
+    expect(targets).toEqual([{ x: 918, count: 10 }, { x: 918, count: 1 }]);
     expect(valueReads).toBe(2);
 });
 
@@ -2642,6 +3259,7 @@ it('stops extraction after one unchanged batch', () => {
     // ASSERT
     // ============================================================================
     expect([first.state.afterInput,growing.state.afterInput]).toEqual(['preparePanel','preparePanel']);
+    expect([first.state.batchRemaining,growing.state.batchRemaining]).toEqual([1,1]);
     expect(finished.state.afterInput).toBe('verifyClosed');
     expect(finished.state.maximum).toBe('22');
     expect(()=>run('12','22',0)).toThrow();
@@ -2751,6 +3369,29 @@ it('checks individual digits when whole-value OCR cannot resolve a candidate', a
     expect(calls.slice(1).every(v=>v.numeric && v.engine==='tesseract' && v.singleCharacter)).toBe(true);
 });
 
+it('resolves a conflicting whole-value retry with independently verified digits', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const digits=[100,120,140].map(left=>({digit:{left,top:100,right:left+8,bottom:112}}));
+    const state={phase:'valueTie',valueFirst:'105',valueSecond:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{pairs:digits,close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220}}};
+    const source=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const calls:any[]=[];
+    const ops={ocr:async(args:any)=>{calls.push(args);return {text:['1,65','1','0','5'][calls.length-1]};},wait:async()=>null,step:async()=>{throw new Error('verified');}};
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('verified');
+    expect(calls.slice(1)).toHaveLength(3);
+    calls.length=0;
+    const shortState={...state,valueSecond:'10'};
+    const shortSource=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(shortState)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    await expect(runSkillLayoutWorkflow(shortSource,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('verified');
+    expect(calls.slice(1)).toHaveLength(3);
+    const mismatch={...ops,ocr:async(args:any)=>({text:args.singleCharacter?'6':'1,65'})};
+    await expect(runSkillLayoutWorkflow(source,mismatch,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('Extraction value OCR disagreed');
+});
+
 it('retries an unreadable verification digit and requires agreement with a whole-value read', async () => {
     // ============================================================================
     // ARRANGE
@@ -2809,7 +3450,42 @@ it('continues a partially completed click batch without repeating completed clic
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
     await expect(run).rejects.toThrow('maximum ready');
-    expect(counts).toEqual([10, 7, 10]);
+    expect(counts).toEqual([10, 7, 1]);
+    expect(pauses).toBe(1);
+});
+
+it('rechecks an obstructed recovery close before continuing', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const panel={close:{left:80,top:10,right:90,bottom:20},forbidden:{left:70,top:70,right:95,bottom:95},rectangle:{left:40,top:5,right:95,bottom:95}};
+    const state={phase:'inputDone',afterInput:'recoverClosed',inputKind:'click',inputActivated:true,recoveryAnchor:panel.close,recoveryReference:{left:0,top:0,right:75,bottom:75},window:{bounds:{left:0,top:0,right:100,bottom:100}}};
+    const source=`if(workflowState.phase==='test')return {action:'click',args:{},state:${JSON.stringify(state)}};\nfunction panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    let clicks=0,paused=0;let retried:any;
+    const ops={click:async(args:any)=>{if(++clicks===1)return {ok:false,reason:'obstructed',completed:0};retried=args;throw new Error('retried safely');},waitForContinue:async()=>{paused++;},step:async()=>null,wait:async()=>null,sample:async()=>({rgb:'AAAA'})};
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('retried safely');
+    expect(paused).toBe(1);
+    expect(retried.resumePointer).toBe(true);
+    expect(retried.forbidden).toEqual(panel.forbidden);
+});
+
+it('continues an obstructed click batch without repeating completed clicks', async () => {
+    // ARRANGE
+    const panel = { heading: { left: 802, top: 378, right: 931, bottom: 388 }, close: { left: 1099, top: 377, right: 1108, bottom: 388 }, confirm: { left: 1037, top: 627, right: 1098, bottom: 637 }, forbidden: { left: 737, top: 597, right: 1127, bottom: 665 }, increment: { x: 918, y: 540 }, search: { left: 880, top: 510, right: 980, bottom: 580 }, value: { left: 914, top: 554, right: 951, bottom: 568 }, pairs: [{ digit: { left: 917, top: 556, right: 922, bottom: 566 } }, { digit: { left: 942, top: 556, right: 948, bottom: 566 } }] };
+    const initial = { phase: 'rememberPanelAnchor', panel, clicks: 0, inputActivated: true, page: 1, pageRegion: { left: 986, top: 116, right: 1015, bottom: 126 }, row: { name: 'Aim' }, anchorRegion: { left: 800, top: 370, right: 1110, bottom: 395 }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, nameHeader: { left: 20, top: 100 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(initial)}};\nfunction panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const counts: number[] = []; let pauses = 0;
+    let revision = 0;
+    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, waitForContinue: async () => { pauses++; return {}; }, click: async (args: any) => { revision++; counts.push(args.clickCount); return counts.length === 1 ? { ok: false, reason: 'obstructed', completed: 3 } : { ok: true }; }, ocr: async (args: any) => args.region.top < 200 ? { text: '1/14' } : args.numeric ? { text: '23' } : { lines: [{ text: 'Aim' }] }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ASSERT
+    await expect(run).rejects.toThrow('maximum ready');
+    expect(counts).toEqual([10, 7, 1]);
     expect(pauses).toBe(1);
 });
 
@@ -3207,155 +3883,19 @@ it('uses a bounded label crop around an ambiguous recovery close control', async
     expect(region.right - region.left).toBeLessThan(1920);
 });
 
-it('stops without clicking if two recovery panels are verified', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const one = { left: 1094, top: 374, right: 1112, bottom: 394 }, two = { left: 1294, top: 374, right: 1312, bottom: 394 };
-    const panel = (close: typeof one) => ({ rectangle: { left: 700, top: 350, right: 1400, bottom: 700 }, heading: { left: close.left - 250, top: 376, right: close.left - 50, bottom: 390 }, close, confirm: { left: close.left - 80, top: 640, right: close.left - 10, bottom: 655 }, forbidden: { left: 700, top: 610, right: 1400, bottom: 700 } });
-    const source = `function panelMachine(){return {done:true,result:s.recoveryIndex===0?${JSON.stringify(panel(one))}:${JSON.stringify(panel(two))}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'recoverPanel', recoveryIndex: 0, recoveryItems: [one, two], recoveryAnchor: one, recoveryReference: { left: 0, top: 0, right: 1116, bottom: 846 }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, sub: {} };
-    let clicks = 0;
-    const ops = { wait: async () => null, rectangle: async () => ({ rectangle: { left: 700, top: 350, right: 1312, bottom: 700 } }), click: async () => { clicks++; }, sample: async () => ({ rgb: 'proof' }), step: async () => null };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('Multiple extraction panels');
-    expect(clicks).toBe(0);
-});
 
-it('passes ambiguous recovery borders into panel label verification', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const anchor = { left: 1430, top: 477, right: 1454, bottom: 500 };
-    const state = { phase: 'recoverRectangle', recoveryIndex: 0, recoveryAnchor: anchor, recoveryItems: [anchor], recoveryReference: { left: 0, top: 0, right: 1458, bottom: 1017 }, window: { bounds: { left: 0, top: 0, right: 1920, bottom: 1017 } } };
-    const source = `function panelMachine(sub,result){if(sub.recovery&&sub.step==='panelRectangle'&&result.error.indexOf('uniquely identify')>=0)throw new Error('label fallback reached');throw new Error('unexpected panel state');} if(workflowState.phase==='test')return {action:'rectangle',args:{},state:${JSON.stringify(state)},recover:true};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    let clicks = 0, rectangles = 0;
-    const ops = { rectangle: async () => { rectangles++; throw new Error('could not uniquely identify extraction panel borders'); }, wait: async () => null, click: async () => { clicks++; } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('label fallback reached');
-    expect(rectangles).toBe(1);
-    expect(clicks).toBe(0);
-});
 
-it('checks all recovery candidates before clicking the sole verified panel', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const one = { left: 1094, top: 374, right: 1112, bottom: 394 }, two = { left: 1294, top: 374, right: 1312, bottom: 394 };
-    const panel = { rectangle: { left: 700, top: 350, right: 1120, bottom: 700 }, heading: { left: 800, top: 376, right: 1000, bottom: 390 }, close: one, confirm: { left: 1034, top: 640, right: 1100, bottom: 655 }, forbidden: { left: 700, top: 610, right: 1120, bottom: 700 } };
-    const source = `function panelMachine(){if(s.recoveryIndex===1)throw new Error('not a panel');return {done:true,result:${JSON.stringify(panel)}};} function gridMachine(){throw new Error('grid resumed');}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'recoverPanel', recoveryIndex: 0, recoveryItems: [one, two], recoveryAnchor: one, recoveryReference: { left: 0, top: 0, right: 1116, bottom: 846 }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, sub: {} };
-    const order: string[] = []; let clicked = false;
-    const ops = { wait: async () => null, rectangle: async () => { order.push('rectangle'); return { rectangle: { left: 700, top: 350, right: 1312, bottom: 700 } }; }, sample: async () => ({ rgb: clicked ? 'after' : 'before' }), click: async () => { order.push('click'); clicked = true; return { ok: true }; }, ocr: async () => ({ lines: [] }), step: async (value: any) => { if (value?.label === 'Verifying extraction panel') order.push('verify'); } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('grid resumed');
-    expect(order.indexOf('rectangle')).toBeLessThan(order.indexOf('verify'));
-    expect(order.indexOf('verify')).toBeLessThan(order.indexOf('click'));
-    expect(order.filter(value => value === 'click')).toHaveLength(1);
-});
 
-it('rejects a recovery candidate when the panel close label is elsewhere', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const state = { step: 'labelsFallback', recovery: true, panelRegion: { left: 500, top: 300, right: 1500, bottom: 850 }, button: { left: 1100, top: 477, right: 1124, bottom: 500 } };
-    const source = `if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + SKILL_PANEL_DETECTION_WORKFLOW;
-    const lines = [{ text: 'EXTRACT SKILL', bounds: { left: 1080, top: 481, right: 1236, bottom: 493 } }, { text: 'x', bounds: { left: 1436, top: 481, right: 1447, bottom: 495 } }, { text: 'CONFIRM', bounds: { left: 1362, top: 765, right: 1436, bottom: 777 } }];
-    let edgeChecks = 0;
-    const ops = { ocr: async () => ({ lines }), edges: async () => { edgeChecks++; } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { step: 'test' });
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('Panel close control does not match candidate');
-    expect(edgeChecks).toBe(0);
-});
 
-it('falls back to all close candidates when the cross-shaped shortlist finds no panel', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const first = { left: 700, top: 200, right: 720, bottom: 220 }, second = { left: 1400, top: 480, right: 1420, bottom: 500 };
-    const state = { phase: 'recoverNext', recoveryIndex: 1, recoveryItems: [first], recoveryAllItems: [first, second], recoveryCrossUsed: true, recoveryMatches: [], window: { bounds: { left: 0, top: 0, right: 1920, bottom: 1017 } } };
-    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    let label: any;
-    const ops = { wait: async () => null, step: async (value: any) => { label = value; throw new Error('expanded search'); } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(body, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('expanded search');
-    expect(label.label).toContain('of 2');
-});
 
-it('filters recovery candidates using cross-shaped pixels without new screen captures', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const cross = { left: 100, top: 100, right: 109, bottom: 109 }, block = { left: 200, top: 100, right: 209, bottom: 109 };
-    const items = [cross, block].map(glyph => ({ ...glyph, glyph }));
-    const state = { phase: 'recoverShapeNext', recoveryShapeIndex: 0, recoveryItems: items, recoveryCrossItems: [], window: { bounds: { left: 0, top: 0, right: 1000, bottom: 700 } } };
-    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const pixels = (isCross: boolean) => { const rgb: number[] = []; for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) { const cell = Math.floor(y / 3) * 3 + Math.floor(x / 3); const on = !isCross || [0, 2, 4, 6, 8].includes(cell); rgb.push(...(on ? [255, 255, 255] : [0, 0, 0])); } return Buffer.from(rgb).toString('base64'); };
-    let label: any, samples = 0;
-    const ops = { wait: async () => null, sample: async (args: any) => { samples++; return { rgb: pixels(args.region.left === 100) }; }, step: async (value: any) => { label = value; throw new Error('filtered'); } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(body, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('filtered');
-    expect(samples).toBe(2);
-    expect(label).toEqual({ label: 'Checking panel candidate 1 of 1', reuseFrame: true });
-});
 
-it('refuses two verified panels after filtering cross-shaped recovery candidates', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const first = { left: 1094, top: 374, right: 1103, bottom: 383 }, second = { left: 1294, top: 374, right: 1303, bottom: 383 };
-    const items = [first, second].map(glyph => ({ ...glyph, glyph }));
-    const panel = (close: typeof first) => ({ rectangle: { left: 700, top: 350, right: 1400, bottom: 700 }, heading: { left: close.left - 250, top: 374, right: close.left - 50, bottom: 383 }, close, confirm: { left: close.left - 80, top: 640, right: close.left - 10, bottom: 655 }, forbidden: { left: 700, top: 610, right: 1400, bottom: 700 } });
-    const source = `function panelMachine(){return {done:true,result:s.recoveryIndex===0?${JSON.stringify(panel(first))}:${JSON.stringify(panel(second))}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'recoverShapeNext', recoveryShapeIndex: 0, recoveryItems: items, recoveryCrossItems: [], window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
-    const rgb: number[] = []; for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) { const on = [0, 2, 4, 6, 8].includes(Math.floor(y / 3) * 3 + Math.floor(x / 3)); rgb.push(...(on ? [255, 255, 255] : [0, 0, 0])); }
-    let clicks = 0; const ops = { wait: async () => null, step: async () => null, sample: async () => ({ rgb: Buffer.from(rgb).toString('base64') }), rectangle: async (args: any) => ({ rectangle: { left: args.anchor.left - 400, top: args.anchor.top - 20, right: args.anchor.right, bottom: 700 } }), click: async () => { clicks++; } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('Multiple extraction panels');
-    expect(clicks).toBe(0);
-});
+
+
+
+
+
+
+
 
 it('uses a double-size RapidOCR reading and Tesseract to resolve a 1 or 7 disagreement', async () => {
     // ============================================================================

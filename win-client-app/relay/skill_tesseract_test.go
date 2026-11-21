@@ -41,6 +41,35 @@ func TestEnhancedPageReadsExtractReference(t *testing.T) {
 	}
 }
 
+func TestThresholdedPageReadsDimReference(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract is not available")
+	}
+	path := filepath.Join("testdata", "skill-page-dim.png")
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := runSkillTesseract(context.Background(), thresholdSkillPage(img), "7", true, false)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "1/14" {
+		t.Fatalf("thresholded page reading = %q, %v", value, err)
+	}
+}
+
 func TestSingleDigitsReadExtractValueReference(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

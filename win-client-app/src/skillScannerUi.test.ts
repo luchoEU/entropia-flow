@@ -1,6 +1,52 @@
 import { expect, it, jest } from 'bun:test';
 import { SkillScannerUi, type SkillScannerBackend } from './skillScannerUi';
 
+it('shows a short error without exposing diagnostic coordinates', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const detail = 'Could not safely check for an open extraction panel: could not uniquely identify extraction panel borders (31 candidates: [{-1259 -284 -877 -6}])';
+    const ui = new SkillScannerUi();
+    ui.setBackend({calibrate:async()=>'',autoCalibrate:async()=>({image:'',width:1,height:1,regions:[]}),usesLayoutWorkflow:()=>true,scan:async()=>{throw new Error(detail);}});
+    ui.mount(document.getElementById('root'));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    ([...document.querySelectorAll('button')].find((b:any)=>b.textContent==='Detect and scan') as HTMLButtonElement).click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const status=document.querySelector('[role=status]')!.textContent!.trim();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(status.split(/\s+/).length).toBeLessThanOrEqual(10);
+    expect(status).not.toContain('-1259');
+    expect(status.toLowerCase()).toContain('panel');
+});
+
+it('displays diagnostic and partial CSV locations separately', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi(async () => '/Downloads/partial.csv');
+    ui.setBackend({calibrate:async()=>'',autoCalibrate:async()=>({image:'',width:1,height:1,regions:[]}),usesLayoutWorkflow:()=>true,scan:async(_signal,onRow,_page,onDiagnostic)=>{onRow({name:'Aim',points:'12',maximum:'3',page:1});onDiagnostic?.('Scan diagnostic saved at /diagnostics');throw new Error('scroll failed');}});
+    ui.mount(document.getElementById('root'));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    ([...document.querySelectorAll('button')].find((b:any)=>b.textContent==='Detect and scan') as HTMLButtonElement).click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.querySelector('[role=status]')!.textContent).toBe('Scan failed. See diagnostics for details.');
+    expect(document.querySelector('[data-skill-diagnostic]')!.textContent).toBe('Diagnostics saved: /diagnostics');
+    expect(document.querySelector('[data-skill-csv]')!.textContent).toBe('CSV saved: /Downloads/partial.csv');
+});
+
 it('enables scanning when a saved detection is restored', async () => {
     // ============================================================================
     // ARRANGE
@@ -180,8 +226,8 @@ it('exports partial rows and permits retry when saving fails', async () => {
     expect(attempts).toHaveLength(2);
     expect(attempts[0]).toContain('"Skill name","Skill points","Maximum extraction"');
     expect(attempts[0]).toContain('"Skill","12","3"');
-    expect(failed).toContain('disk unavailable');
-    expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/retry.csv');
+    expect(failed).toBe('CSV could not be saved. Use Retry save.');
+    expect(document.querySelector('[data-skill-csv]')!.textContent).toContain('Downloads/retry.csv');
 });
 
 it('does not save or advertise partial results when a scan fails before any rows', async () => {
@@ -204,7 +250,7 @@ it('does not save or advertise partial results when a scan fails before any rows
     // ASSERT
     // ============================================================================
     expect(saved).toHaveLength(0);
-    expect(document.querySelector('[role=status]')!.textContent).toContain('scan failed');
+    expect(document.querySelector('[role=status]')!.textContent).toContain('Scan failed');
     expect(document.querySelector('[role=status]')!.textContent).not.toContain('Partial results are available');
     expect(button('Retry save')).toBeUndefined();
 });
@@ -356,8 +402,8 @@ it('shows the saved diagnostic location on detection failure', async () => {
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(document.querySelector('[data-skill-diagnostic]')).toBeNull();
-    expect(message).toContain('Diagnostic saved at C:\\Documents\\diagnostics');
+    expect(document.querySelector('[data-skill-diagnostic]')!.textContent).toContain('Diagnostics saved: C:\\Documents\\diagnostics');
+    expect(message.split(/\s+/).length).toBeLessThanOrEqual(10);
 });
 
 it('ignores a detection result that arrives after Stop', async () => {

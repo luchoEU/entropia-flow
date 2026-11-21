@@ -46,6 +46,10 @@ Keep all Windows app version references synchronized:
 
 Do not serve an auto-update package until the build server reports success and these references resolve to the same client version. `clientBinaryVersion` in `win-client-app/src/const.ts` is separate and should only be bumped when the executable or relay binary changes.
 
+## Skill Scanner Development
+
+Before fixing any Skill Scanner defect, add and run a regression test that reproduces the observed failure and verifies the intended behavior. Use the diagnostic capture or representative data when available.
+
 ## Testing
 
 Structure all tests using the **AAA pattern** (Arrange-Act-Assert) with clear section delimiters:

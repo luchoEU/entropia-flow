@@ -437,6 +437,23 @@ func enhanceSkillPage(img image.Image) image.Image {
 	return result
 }
 
+// thresholdSkillPage increases separation of dim page-indicator characters.
+func thresholdSkillPage(img image.Image) image.Image {
+	b := img.Bounds()
+	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*6, b.Dy()*6))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, b, draw.Over, nil)
+	output := image.NewGray(image.Rect(0, 0, scaled.Bounds().Dx()+40, scaled.Bounds().Dy()+40))
+	for y := 0; y < scaled.Bounds().Dy(); y++ {
+		for x := 0; x < scaled.Bounds().Dx(); x++ {
+			r, g, blue, _ := scaled.At(x, y).RGBA()
+			if (r+g+blue)/3 >= 80*257 {
+				output.SetGray(x+20, y+20, color.Gray{Y: 255})
+			}
+		}
+	}
+	return output
+}
+
 func readSkillPage(ctx context.Context, img image.Image, read func(context.Context, image.Image) (string, error)) (int, error) {
 	var readErr error
 	for attempt := 0; attempt < 2; attempt++ {

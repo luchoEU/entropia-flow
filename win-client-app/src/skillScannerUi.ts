@@ -19,9 +19,18 @@ export interface SkillScannerBackend {
     dispose?(): void;
 }
 
-function sentence(value: unknown): string {
-    const text = (value instanceof Error ? value.message : String(value)).trim();
-    return /[.!?]$/.test(text) ? text : `${text}.`;
+function scanError(value: unknown): string {
+    const text = value instanceof Error ? value.message : String(value);
+    if (/saved detection verification failed/i.test(text)) return 'Scan stopped: game changed. Please detect again.';
+    if (/panel|confirm/i.test(text)) return 'Scan stopped: extraction panel could not be verified.';
+    if (/grid|skill window|window controls/i.test(text)) return 'Scan stopped: skill window could not be identified.';
+    if (/permission|accessibility|screen recording/i.test(text)) return 'Scan stopped: check required permissions.';
+    if (/obstruct|pointer moved/i.test(text)) return 'Scan stopped: game input was obstructed.';
+    return 'Scan failed. See diagnostics for details.';
+}
+
+function diagnosticNotice(value: string): string {
+    return `Diagnostics saved: ${value.replace(/^(?:scan\s+)?diagnostics?\s+saved\s*(?:at|:)\s*/i, '')}`;
 }
 
 type Download = (name: string, csv: string) => Promise<string | void> | string | void;
@@ -50,6 +59,8 @@ export class SkillScannerUi {
     private saveFailed = false;
     private saving = false;
     private scanOutcome = '';
+    private supplementalStatus = '';
+    private csvStatus = '';
     private paused = false;
     private resuming = false;
     private elapsedSeconds?: number;
@@ -123,6 +134,7 @@ export class SkillScannerUi {
         const controller = new AbortController();
         this.abort = controller;
         this.busy = true; this.calibration = '';
+        this.supplementalStatus = ''; this.csvStatus = '';
         this.status = 'Detecting the game window. Overlays will hide briefly.';
         this.paint();
         const started = Date.now();
@@ -139,12 +151,15 @@ export class SkillScannerUi {
             this.status = `Detection complete. Ready to start scanning.${preview.diagnostic ? ` ${preview.diagnostic}` : ''}`;
         } catch (error) {
             if (backend === this.backend) {
-                this.status = controller.signal.aborted ? 'Calibration stopped.' : `Automatic detection failed during ${stage.toLowerCase()}: ${sentence(error)} Try detection again.`;
+                this.status = controller.signal.aborted ? 'Calibration stopped.' : 'Automatic detection failed. See diagnostics for details.';
+                const detail = error instanceof Error ? error.message : String(error);
+                const diagnostic = detail.match(/Diagnostic saved at ([^\r\n]+)/i);
+                if (diagnostic) this.supplementalStatus = diagnosticNotice(diagnostic[1]);
                 if (backend.restoreLastDetection) {
                     const restored = await backend.restoreLastDetection().catch(() => false);
                     if (restored && backend === this.backend && this.abort === controller) {
                         this.calibration = 'Saved detection';
-                        this.status += ' Last successful detection is still available.';
+                        this.status = 'Detection failed. Last successful detection remains available.';
                     }
                 }
             }
@@ -160,7 +175,7 @@ export class SkillScannerUi {
         const backend = this.backend;
         if (!backend || !this.calibration || this.busy) return;
         const controller = new AbortController();
-        this.abort = controller; this.busy = true; this.rows = []; this.page = 0; this.saveFailed = false; this.scanOutcome = ''; this.paused = false; this.resuming = false;
+        this.abort = controller; this.busy = true; this.rows = []; this.page = 0; this.saveFailed = false; this.scanOutcome = ''; this.supplementalStatus = ''; this.csvStatus = ''; this.paused = false; this.resuming = false;
         const started = Date.now();
         this.elapsedSeconds = 0; this.scanStep = '';
         const updateElapsed = () => { this.elapsedSeconds = Math.floor((Date.now() - started) / 1000); this.paint(); };
@@ -179,18 +194,19 @@ export class SkillScannerUi {
             }, message => { scanDiagnostic = message; }, state => {
                 if (controller.signal.aborted || this.abort !== controller) return;
                 this.paused = state === 'paused'; this.resuming = state === 'resuming';
-                this.status = state === 'paused' ? 'Scan paused because the pointer moved. Continue when ready.' : state === 'resuming' ? 'Checking the game before continuing…' : `Scanning page ${this.page} — ${this.rows.length} skills recorded.`;
+                this.status = state === 'paused' ? 'Scan paused. Check the game and continue when ready.' : state === 'resuming' ? 'Checking the game before continuing…' : `Scanning page ${this.page} — ${this.rows.length} skills recorded.`;
                 this.paint();
             }, step => { if (!controller.signal.aborted && this.abort === controller) { this.scanStep = step; this.paint(); } });
             completed = !controller.signal.aborted;
             this.status = completed ? 'Scan complete.' : `Scan stopped.${this.rows.length ? ' Partial results are available.' : ''}`;
         } catch (error) {
-            this.status = `${controller.signal.aborted ? 'Scan stopped.' : `Scan stopped: ${sentence(error)}`}${this.rows.length ? ' Partial results are available.' : ''}`;
+            this.status = controller.signal.aborted ? 'Scan stopped.' : scanError(error);
             if (!controller.signal.aborted && error instanceof Error && /saved detection verification failed/i.test(error.message)) this.calibration = '';
         } finally {
             clearInterval(timer); updateElapsed(); this.paused = false; this.resuming = false; this.scanStep = '';
             if (this.abort === controller) this.abort = undefined;
-            this.scanOutcome = `${this.status}${scanDiagnostic ? ` ${scanDiagnostic}` : ''}`;
+            this.scanOutcome = this.status;
+            if (scanDiagnostic) this.supplementalStatus = diagnosticNotice(scanDiagnostic);
             if (completed || this.rows.length > 0) await this.exportResults();
             this.busy = false; this.paint();
         }
@@ -201,7 +217,7 @@ export class SkillScannerUi {
         if (!this.paused || this.resuming || !backend?.resume || !this.abort || this.abort.signal.aborted) return;
         this.resuming = true; this.status = 'Checking the game before continuing…'; this.paint();
         try { await backend.resume(); }
-        catch (error) { if (this.abort && !this.abort.signal.aborted) { this.resuming = false; this.status = `Could not continue: ${sentence(error)}`; this.paint(); } }
+        catch { if (this.abort && !this.abort.signal.aborted) { this.resuming = false; this.status = 'Could not continue. See diagnostics for details.'; this.paint(); } }
     }
 
     private async exportResults(): Promise<void> {
@@ -211,10 +227,12 @@ export class SkillScannerUi {
         try {
             const path = await this.download('skill-extraction.csv', skillScanCsv(this.rows));
             this.saveFailed = false;
-            this.status = `${priorStatus} CSV saved${typeof path === 'string' && path ? `: ${path}` : '.'}`;
+            const saved = `CSV saved${typeof path === 'string' && path ? `: ${path}` : '.'}`;
+            if (/^(Scan stopped|Scan failed)/.test(priorStatus)) { this.status = priorStatus; this.csvStatus = saved; }
+            else this.status = `${priorStatus} ${saved}`;
         } catch (error) {
             this.saveFailed = true;
-            this.status = `${priorStatus} CSV could not be saved: ${error instanceof Error ? error.message : String(error)}. Use Retry save to try again.`;
+            this.status = 'CSV could not be saved. Use Retry save.';
         } finally {
             this.saving = false;
         }
@@ -230,6 +248,8 @@ export class SkillScannerUi {
         const details = doc.createElement('div');
         const status = doc.createElement('p'); status.setAttribute('role', 'status');
         status.textContent = this.backend ? this.status : 'Skill scanning is unavailable on this client.'; details.append(status);
+        if (this.supplementalStatus) { const info = doc.createElement('p'); info.dataset.skillDiagnostic = ''; info.textContent = this.supplementalStatus; details.append(info); }
+        if (this.csvStatus) { const info = doc.createElement('p'); info.dataset.skillCsv = ''; info.textContent = this.csvStatus; details.append(info); }
         if (this.scanStep) { const step = doc.createElement('p'); step.dataset.scanStep = ''; step.textContent = `Step: ${this.scanStep}`; details.append(step); }
         if (this.elapsedSeconds !== undefined) {
             const elapsed = doc.createElement('p'); elapsed.dataset.scanElapsed = '';

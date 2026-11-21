@@ -361,15 +361,7 @@ func (mouse macSkillMouse) click() error {
 	return skillPressRelease(func() error { return post(0) }, func() { time.Sleep(100 * time.Millisecond) }, func() error { return post(1) })
 }
 func (macSkillMouse) scroll(delta int) error {
-	lines := delta / 120
-	if lines == 0 && delta != 0 {
-		if delta > 0 {
-			lines = 1
-		} else {
-			lines = -1
-		}
-	}
-	if C.skillScroll(C.int(lines)) == 0 {
+	if C.skillScroll(C.int(macSkillScrollLines(delta))) == 0 {
 		return fmt.Errorf("could not send scroll input")
 	}
 	return nil

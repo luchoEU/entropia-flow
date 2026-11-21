@@ -320,6 +320,7 @@ type skillScanDiagnostic struct {
 	Page               int                     `json:"page,omitempty"`
 	Row                int                     `json:"row,omitempty"`
 	Region             skillRect               `json:"region,omitempty"`
+	FailureFrameRegion *skillRect              `json:"failureFrameRegion,omitempty"`
 	OCR                string                  `json:"ocr,omitempty"`
 	ClickPosition      *skillPoint             `json:"clickPosition,omitempty"`
 	SafetyReference    *skillRect              `json:"safetyReference,omitempty"`
@@ -333,6 +334,7 @@ type skillScanDiagnostic struct {
 	ExtractionAttempts []skillSelectionAttempt `json:"extractionAttempts,omitempty"`
 	CaptureErrors      map[string]string       `json:"captureErrors,omitempty"`
 	image              image.Image
+	failureFrame       image.Image
 	safetyImage        image.Image
 	panelSearchImage   image.Image
 	processed          image.Image
@@ -351,7 +353,7 @@ func saveSkillScanDiagnostic(documents string, img, processed image.Image, repor
 	items := []struct {
 		name string
 		img  image.Image
-	}{{"read.png", img}, {"safety.png", report.safetyImage}, {"panel-search.png", report.panelSearchImage}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}}
+	}{{"read.png", img}, {"failure-frame.png", report.failureFrame}, {"safety.png", report.safetyImage}, {"panel-search.png", report.panelSearchImage}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}}
 	for i := 0; i < 2; i++ {
 		var capture image.Image
 		if i < len(report.afterExtractions) {

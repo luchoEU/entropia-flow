@@ -579,6 +579,43 @@ func TestPrimitiveCaptureSessionIsBoundedAndRestoresOverlays(t *testing.T) {
 	}
 }
 
+func TestPrimitiveFailureSavesFrameAndLastReadCrop(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	owner := skillTestPeer()
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 80}}
+	env := &fakeCaptureEnv{game: window, current: window, focused: true}
+	service := newSkillService()
+	var saved skillScanDiagnostic
+	service.autoEnvironment = func(context.Context, string) skillCaptureEnvironment { return env }
+	service.autoCapture = func(r skillRect) (image.Image, error) {
+		return image.NewRGBA(image.Rect(0, 0, r.Right-r.Left, r.Bottom-r.Top)), nil
+	}
+	service.genericOCR = func(_ context.Context, _ image.Image, _ skillPoint) ([]skillOCRLine, error) { return nil, nil }
+	service.saveScanDiagnostic = func(report skillScanDiagnostic) string { saved = report; return "saved" }
+	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	frame := uint64(1)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-begin", OverlayID: "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})
+	begin := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-ocr", Region: skillRect{10, 20, 20, 30}, FrameID: &frame})
+	read := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-end", Outcome: "Extraction panel did not close after retry", FailedStage: "primitive-ocr"})
+	end := skillTestResponse(t, owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if begin["error"] != nil || read["error"] != nil || end["error"] != nil {
+		t.Fatalf("begin=%v read=%v end=%v", begin, read, end)
+	}
+	if saved.image == nil || saved.image.Bounds().Size() != (image.Point{X: 10, Y: 10}) || saved.failureFrame == nil || saved.failureFrame.Bounds().Size() != (image.Point{X: 100, Y: 80}) || saved.FailureFrameRegion == nil || *saved.FailureFrameRegion != window.Bounds {
+		t.Fatalf("saved diagnostic missing the last crop or full frame: %+v", saved)
+	}
+}
+
 func TestPrimitiveDetectionFailureSavesFullWindowCapture(t *testing.T) {
 	// ARRANGE
 	owner := skillTestPeer()
@@ -1038,6 +1075,10 @@ func TestGenericClickRequiresFreshTargetEvidence(t *testing.T) {
 	}
 	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-scroll-at", Point: skillPoint{22, 22}, ProofRegion: scrollRegion, Proof: scrollProof, Forbidden: skillRect{80, 60, 99, 79}, Delta: -120})
 	scrolled := skillTestResponse(t, owner)
+	mouse.covered = true
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-scroll-at", Point: skillPoint{22, 22}, ProofRegion: scrollRegion, Proof: scrollProof, Forbidden: skillRect{80, 60, 99, 79}, Delta: -120})
+	blockedScroll := skillTestResponse(t, owner)
+	mouse.covered = false
 	service.verifyGridReference = func(image.Image, skillRect, skillRect, skillRect) error { return errors.New("grid rejected") }
 	request.Proof = proof
 	service.handle(owner, request)
@@ -1053,6 +1094,10 @@ func TestGenericClickRequiresFreshTargetEvidence(t *testing.T) {
 	// ============================================================================
 	if clicked["error"] != nil || forbidden["error"] == nil || changed["error"] == nil || scrolled["error"] != nil || mouse.clicks != 3 || mouse.scrolls != 1 || mouse.pos != (skillPoint{22, 22}) {
 		t.Fatalf("click=%v forbidden=%v changed=%v scroll=%v mouse=%+v", clicked, forbidden, changed, scrolled, mouse)
+	}
+	blocked, ok := blockedScroll["result"].(map[string]interface{})
+	if !ok || blocked["ok"] != false || blocked["reason"] != "obstructed" || blocked["completed"] != float64(0) || mouse.scrolls != 1 {
+		t.Fatalf("blocked scroll=%v scrolls=%d", blockedScroll, mouse.scrolls)
 	}
 	if rejected["error"] == nil || report.safetyImage != img || report.ClickPosition == nil || *report.ClickPosition != request.Point || report.SafetyCrop == nil || *report.SafetyCrop != safety || report.SafetyReference == nil || *report.SafetyReference != request.Reference || report.SafetyAnchor == nil || *report.SafetyAnchor != request.Anchor || !strings.Contains(report.SafetyError, "grid rejected") {
 		t.Fatalf("missing rejected input evidence: response=%v report=%+v", rejected, report)
@@ -1228,6 +1273,89 @@ func TestPanelSafetyCachesUnchangedRegionsIndependently(t *testing.T) {
 	}
 	if initialStats["safetyTitleMiss_empty"] != 1 || initialStats["safetyConfirmMiss_empty"] != 1 || len(changedStats) != 0 {
 		t.Fatalf("unexpected cache diagnostics: initial=%v changed=%v", initialStats, changedStats)
+	}
+}
+
+func TestPanelSafetyCachesValidatedFallbackLabels(t *testing.T) {
+	// ARRANGE
+	service := newSkillService()
+	calls := 0
+	service.genericOCR = func(ctx context.Context, _ image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		calls++
+		if original, _ := ctx.Value(skillPanelSafetyOriginalSizeKey{}).(bool); original {
+			return nil, nil
+		}
+		return []skillOCRLine{{"Select the amount of Aim skill", skillRect{1, 1, 80, 10}}, {"Confirm", skillRect{60, 80, 90, 90}}}, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	forbidden := skillRect{0, 70, 100, 100}
+	var cache [2]skillSafetyOCRCache
+	// ACT
+	_, _, _, firstErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(10, 50, color.RGBA{R: 255, A: 255})
+	lines, _, hits, secondErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(10, 80, color.RGBA{R: 255, A: 255})
+	_, _, changedHits, changedErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	// ASSERT
+	if firstErr != nil || secondErr != nil || changedErr != nil || calls != 5 || hits != 2 || changedHits != 0 || len(lines) != 2 {
+		t.Fatalf("calls=%d hits=%d,%d lines=%v errors=%v,%v,%v", calls, hits, changedHits, lines, firstErr, secondErr, changedErr)
+	}
+}
+
+func TestPanelSafetyCachesFallbackLabelsOutsideEstimatedRegions(t *testing.T) {
+	// ARRANGE
+	service := newSkillService()
+	calls := 0
+	service.genericOCR = func(ctx context.Context, _ image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		calls++
+		if original, _ := ctx.Value(skillPanelSafetyOriginalSizeKey{}).(bool); original {
+			return nil, nil
+		}
+		return []skillOCRLine{{"Select the amount of Aim skill", skillRect{10, 32, 80, 42}}, {"Confirm", skillRect{60, 80, 90, 90}}}, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	forbidden := skillRect{0, 70, 100, 100}
+	var cache [2]skillSafetyOCRCache
+	// ACT
+	_, _, _, firstErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(10, 55, color.RGBA{R: 255, A: 255})
+	_, _, hits, secondErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(65, 85, color.RGBA{R: 255, A: 255})
+	_, _, changedHits, changedErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	// ASSERT
+	if firstErr != nil || secondErr != nil || changedErr != nil || calls != 6 || hits != 2 || changedHits != 0 {
+		t.Fatalf("calls=%d hits=%d,%d errors=%v,%v,%v", calls, hits, changedHits, firstErr, secondErr, changedErr)
+	}
+}
+
+func TestPanelSafetyReusesConfirmWhenSkillTitleChanges(t *testing.T) {
+	// ARRANGE
+	service := newSkillService()
+	calls := 0
+	service.genericOCR = func(ctx context.Context, _ image.Image, origin skillPoint) ([]skillOCRLine, error) {
+		calls++
+		if calls <= 2 {
+			return nil, nil
+		}
+		if calls == 3 {
+			return []skillOCRLine{{"Select the amount of Aim skill", skillRect{10, 32, 80, 42}}, {"Confirm", skillRect{60, 80, 90, 90}}}, nil
+		}
+		if origin.Y < 50 {
+			return []skillOCRLine{{"Select the amount of Rifle skill", skillRect{10, 32, 80, 42}}}, nil
+		}
+		return nil, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	forbidden := skillRect{0, 70, 100, 100}
+	var cache [2]skillSafetyOCRCache
+	// ACT
+	_, _, _, firstErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(20, 35, color.RGBA{R: 255, A: 255})
+	stats := map[string]float64{}
+	lines, _, hits, secondErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache, stats)
+	// ASSERT
+	if firstErr != nil || secondErr != nil || calls != 4 || hits != 1 || len(lines) != 2 || stats["safetyTitleActualMiss_pixels"] != 1 {
+		t.Fatalf("calls=%d hits=%d lines=%v stats=%v errors=%v,%v", calls, hits, lines, stats, firstErr, secondErr)
 	}
 }
 
@@ -2358,9 +2486,50 @@ func TestScannerBatchReportsPartialClicksWithoutRecapture(t *testing.T) {
 	// ACT
 	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-click", ClickCount: 10, FrameID: &frame, Point: skillPoint{12, 12}, ProofRegion: proofRegion, Proof: proof, Forbidden: skillRect{95, 75, 97, 77}, SafetyRegion: &safety, Reference: safety, Anchor: skillRect{60, 50, 70, 60}})
 	response := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-restore-overlays"})
+	_ = skillTestResponse(t, owner)
 	// ASSERT
 	result, ok := response["result"].(map[string]interface{})
 	if !ok || result["ok"] != false || result["reason"] != "pointer-moved" || result["completed"] != float64(3) || captures != 1 || mouse.clicks != 3 {
+		t.Fatalf("response=%v captures=%d clicks=%d", response, captures, mouse.clicks)
+	}
+}
+
+func TestScannerBatchReportsObstructionWithCompletedClicks(t *testing.T) {
+	// ARRANGE
+	owner := skillTestPeer()
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 80}}
+	env := &fakeCaptureEnv{game: window, current: window, focused: true}
+	mouse := &coveringBatchMouse{fakeSkillMouse: &fakeSkillMouse{window: window}, coverAfter: 3}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 80))
+	service := newSkillService()
+	service.autoEnvironment = func(context.Context, string) skillCaptureEnvironment { return env }
+	service.newMouse = func() (skillMouse, error) { return mouse, nil }
+	service.verifyGridReference = func(image.Image, skillRect, skillRect, skillRect) error { return nil }
+	service.genericOCR = func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error) {
+		return []skillOCRLine{{"Skill Name", skillRect{5, 20, 25, 25}}}, nil
+	}
+	captures := 0
+	service.autoCapture = func(skillRect) (image.Image, error) { captures++; return img, nil }
+	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-hide-overlays", OverlayID: "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})
+	if response := skillTestResponse(t, owner); response["error"] != nil {
+		t.Fatal(response)
+	}
+	frame, proofRegion := uint64(1), skillRect{10, 10, 15, 15}
+	proof, err := sampleSkillVerificationPatch(img, skillPoint{}, proofRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	safety := skillRect{0, 0, 99, 79}
+	// ACT
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-click", ClickCount: 10, FrameID: &frame, Point: skillPoint{12, 12}, ProofRegion: proofRegion, Proof: proof, Forbidden: skillRect{95, 75, 97, 77}, SafetyRegion: &safety, Reference: safety, Anchor: skillRect{60, 50, 70, 60}})
+	response := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-restore-overlays"})
+	_ = skillTestResponse(t, owner)
+	// ASSERT
+	result, ok := response["result"].(map[string]interface{})
+	if !ok || result["ok"] != false || result["reason"] != "obstructed" || result["completed"] != float64(3) || captures != 1 || mouse.clicks != 3 {
 		t.Fatalf("response=%v captures=%d clicks=%d", response, captures, mouse.clicks)
 	}
 }

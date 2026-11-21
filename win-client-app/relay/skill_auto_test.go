@@ -2731,3 +2731,80 @@ func TestGridRectangleAcceptsVerifiedFaintBorders(t *testing.T) {
 		t.Fatalf("faint grid=%+v err=%v obscured=%v", grid, err, obscured)
 	}
 }
+
+func TestObservedPanelAtAlternativeButtonScale(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/skill-panel-border.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid := skillRect{0, 38, 1031, 696}
+	button := skillRect{993, 630, 1011, 648}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	panel, err := findSkillPanelForObservation(img, skillPoint{}, grid, button)
+	collectedPanel, collectedErr := findSkillPanelForObservation(img, skillPoint{}, grid, button, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if collectedErr != nil || collectedPanel != panel {
+		t.Fatalf("crowd observation changed a distinct panel: %+v %v", collectedPanel, collectedErr)
+	}
+	if panel.Left < 1037 || panel.Left > 1047 || panel.Top < 315 || panel.Top > 323 || panel.Right < 1404 || panel.Right > 1415 || panel.Bottom < 618 || panel.Bottom > 626 {
+		t.Fatalf("unexpected panel: %+v", panel)
+	}
+}
+
+func TestCrowdedPanelCandidatesRequireCompleteBoundedArea(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillRect{-1920, -1080, 0, 0}
+	var crowd skillPanelCrowd
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	for i := 0; i < 300; i++ {
+		crowd.add(skillRect{-1260 + i, -290, -1000 + i, -80})
+	}
+	region, ok := crowd.bounded(window)
+	var wide skillPanelCrowd
+	wide.add(window)
+	_, wideOK := wide.bounded(window)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !ok || region != (skillRect{-1260, -290, -701, -80}) || wideOK {
+		t.Fatalf("region=%+v ok=%v wide=%v", region, ok, wideOK)
+	}
+}
+
+func TestMultiplePanelCandidateAreasAreCoveredBeforeOCR(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillRect{-1920, -1080, 0, 0}
+	candidates := []skillRect{{-1259, -284, -877, -6}, {-1249, -285, -831, -6}, {-880, -294, -693, -97}, {-878, -288, -431, -2}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	region, ok := skillPanelCandidateArea(candidates, window)
+	_, tooLarge := skillPanelCandidateArea(append(candidates, window), window)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !ok || region != (skillRect{-1267, -302, -423, 0}) || tooLarge {
+		t.Fatalf("region=%+v ok=%v tooLarge=%v", region, ok, tooLarge)
+	}
+}

@@ -16,6 +16,52 @@ import (
 )
 
 var errSkillPanelNotFound = errors.New("no extraction panel borders found")
+var errSkillTargetObstructed = errors.New("scan target is obstructed")
+
+type skillPanelCandidatesError struct{ candidates []skillRect }
+
+type skillPanelCrowd struct {
+	region skillRect
+	count  int
+}
+
+func (c *skillPanelCrowd) add(r skillRect) {
+	if c.count == 0 {
+		c.region = r
+	} else {
+		c.region = skillRect{min(c.region.Left, r.Left), min(c.region.Top, r.Top), max(c.region.Right, r.Right), max(c.region.Bottom, r.Bottom)}
+	}
+	c.count++
+}
+
+func (c skillPanelCrowd) bounded(window skillRect) (skillRect, bool) {
+	area := int64(c.region.Right-c.region.Left) * int64(c.region.Bottom-c.region.Top)
+	windowArea := int64(window.Right-window.Left) * int64(window.Bottom-window.Top)
+	return c.region, c.count > 0 && window.containsRect(c.region) && area > 0 && area*10 <= windowArea*7
+}
+
+// The region covers every candidate; it only authorizes bounded OCR.
+func skillPanelCandidateArea(candidates []skillRect, window skillRect) (skillRect, bool) {
+	var crowd skillPanelCrowd
+	for _, candidate := range candidates {
+		if !window.containsRect(candidate) || candidate.Left >= candidate.Right || candidate.Top >= candidate.Bottom {
+			return skillRect{}, false
+		}
+		crowd.add(candidate)
+	}
+	if crowd.count > 0 {
+		crowd.region = skillRect{max(window.Left, crowd.region.Left-8), max(window.Top, crowd.region.Top-8), min(window.Right, crowd.region.Right+8), min(window.Bottom, crowd.region.Bottom+8)}
+	}
+	return crowd.bounded(window)
+}
+
+type skillPanelCrowdedError struct{ region skillRect }
+
+func (e *skillPanelCrowdedError) Error() string { return "too many possible extraction panels" }
+
+func (e *skillPanelCandidatesError) Error() string {
+	return fmt.Sprintf("could not uniquely identify extraction panel borders (%d candidates: %v)", len(e.candidates), e.candidates)
+}
 
 type skillPreviewRegion struct {
 	Label  string `json:"label"`
@@ -580,22 +626,51 @@ func findSkillPanelNearPoint(img image.Image, origin skillPoint, grid, button sk
 	return findSkillPanelRegionThreshold(img, origin, grid, button, &point, 15)
 }
 
-func findSkillPanelRegionWithFaintFallback(img image.Image, origin skillPoint, grid, button skillRect, point *skillPoint) (skillRect, error) {
-	panel, err := findSkillPanelRegionThreshold(img, origin, grid, button, point, 15)
+func findSkillPanelRegionWithFaintFallback(img image.Image, origin skillPoint, grid, button skillRect, point *skillPoint, collectCrowded ...bool) (skillRect, error) {
+	panel, err := findSkillPanelRegionThreshold(img, origin, grid, button, point, 15, collectCrowded...)
 	if errors.Is(err, errSkillPanelNotFound) {
-		return findSkillPanelRegionThreshold(img, origin, grid, button, point, 6)
+		return findSkillPanelRegionThreshold(img, origin, grid, button, point, 6, collectCrowded...)
 	}
 	return panel, err
 }
 
-func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, button skillRect, point *skillPoint, threshold int) (skillRect, error) {
+// Observation may retry a smaller scale; callers must still verify panel labels
+// and controls before issuing input.
+func findSkillPanelForObservation(img image.Image, origin skillPoint, grid, button skillRect, collectCrowded ...bool) (skillRect, error) {
+	panel, err := findSkillPanelRegionWithFaintFallback(img, origin, grid, button, nil, collectCrowded...)
+	if !errors.Is(err, errSkillPanelNotFound) {
+		return panel, err
+	}
+	width, height := button.Right-button.Left, button.Bottom-button.Top
+	scaledWidth, scaledHeight := width*3/4, height*3/4
+	if scaledWidth < 8 || scaledHeight < 8 {
+		return panel, err
+	}
+	left, top := button.Left+(width-scaledWidth)/2, button.Top+(height-scaledHeight)/2
+	scaled := skillRect{left, top, left + scaledWidth, top + scaledHeight}
+	return findSkillPanelRegionWithFaintFallback(img, origin, grid, scaled, nil, collectCrowded...)
+}
+
+func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, button skillRect, point *skillPoint, threshold int, collectCrowded ...bool) (skillRect, error) {
 	if origin.X < 0 || origin.Y < 0 {
 		var localPoint *skillPoint
 		if point != nil {
 			localPoint = &skillPoint{point.X - origin.X, point.Y - origin.Y}
 		}
-		panel, err := findSkillPanelRegionThreshold(img, skillPoint{}, translateSkillRect(grid, -origin.X, -origin.Y), translateSkillRect(button, -origin.X, -origin.Y), localPoint, threshold)
+		panel, err := findSkillPanelRegionThreshold(img, skillPoint{}, translateSkillRect(grid, -origin.X, -origin.Y), translateSkillRect(button, -origin.X, -origin.Y), localPoint, threshold, collectCrowded...)
 		if err != nil {
+			var crowded *skillPanelCrowdedError
+			if errors.As(err, &crowded) {
+				return panel, &skillPanelCrowdedError{translateSkillRect(crowded.region, origin.X, origin.Y)}
+			}
+			var ambiguous *skillPanelCandidatesError
+			if errors.As(err, &ambiguous) {
+				translated := make([]skillRect, len(ambiguous.candidates))
+				for i, candidate := range ambiguous.candidates {
+					translated[i] = translateSkillRect(candidate, origin.X, origin.Y)
+				}
+				return panel, &skillPanelCandidatesError{translated}
+			}
 			return panel, err
 		}
 		return translateSkillRect(panel, origin.X, origin.Y), nil
@@ -672,6 +747,9 @@ func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, but
 		edges = append(edges, edge{w.Right - 1, left.top, left.bottom})
 	}
 	var candidates []skillRect
+	var crowd skillPanelCrowd
+	collect := len(collectCrowded) > 0 && collectCrowded[0]
+	overflow := false
 	for _, left := range edges {
 		for _, right := range edges {
 			width := right.x - left.x
@@ -732,6 +810,15 @@ func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, but
 			if width*10 < (b-t)*9 || width*10 > (b-t)*17 {
 				continue
 			}
+			if collect {
+				crowd.add(candidate)
+				if _, ok := crowd.bounded(w); !ok || crowd.count > 50000 {
+					return skillRect{}, fmt.Errorf("too many possible extraction panels")
+				}
+				if overflow {
+					continue
+				}
+			}
 			duplicate := false
 			for _, old := range candidates {
 				if absPanel(old.Left-candidate.Left) <= 8 && absPanel(old.Right-candidate.Right) <= 8 && absPanel(old.Top-candidate.Top) <= 8 && absPanel(old.Bottom-candidate.Bottom) <= 8 {
@@ -742,10 +829,16 @@ func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, but
 			if !duplicate {
 				candidates = append(candidates, candidate)
 				if len(candidates) > 256 {
-					return skillRect{}, fmt.Errorf("too many possible extraction panels")
+					if !collect {
+						return skillRect{}, fmt.Errorf("too many possible extraction panels")
+					}
+					overflow = true
 				}
 			}
 		}
+	}
+	if overflow {
+		return skillRect{}, &skillPanelCrowdedError{crowd.region}
 	}
 	if len(candidates) == 0 {
 		type hline struct{ y, left int }
@@ -882,7 +975,7 @@ func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, but
 		return skillRect{}, errSkillPanelNotFound
 	}
 	if len(candidates) != 1 {
-		return skillRect{}, fmt.Errorf("could not uniquely identify extraction panel borders (%d candidates: %v)", len(candidates), candidates)
+		return skillRect{}, &skillPanelCandidatesError{candidates}
 	}
 	return candidates[0], nil
 }
@@ -1284,11 +1377,12 @@ func guardedSkillDetectionClicks(ctx context.Context, env skillCaptureEnvironmen
 		if err != nil || current != window || !mouse.unobstructed(window, p) {
 			if err == nil && current == window {
 				if describer, ok := mouse.(interface{ targetWindowDescription(skillPoint) string }); ok {
-					return fmt.Errorf("game window or click target is unavailable: %s", describer.targetWindowDescription(p))
+					return fmt.Errorf("game window or click target is unavailable: %s: %w", describer.targetWindowDescription(p), errSkillTargetObstructed)
 				}
 				if receiver, ok := mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
-					return fmt.Errorf("game window or click target is unavailable: window %d", receiver.targetWindow(p))
+					return fmt.Errorf("game window or click target is unavailable: window %d: %w", receiver.targetWindow(p), errSkillTargetObstructed)
 				}
+				return fmt.Errorf("game window or click target is unavailable: %w", errSkillTargetObstructed)
 			}
 			return fmt.Errorf("game window or click target is unavailable")
 		}
@@ -1313,12 +1407,12 @@ func guardedSkillDetectionClicks(ctx context.Context, env skillCaptureEnvironmen
 			}
 			if !mouse.unobstructed(window, p) {
 				if describer, ok := mouse.(interface{ targetWindowDescription(skillPoint) string }); ok {
-					return fmt.Errorf("click target became obstructed after %d clicks: %s", completed, describer.targetWindowDescription(p))
+					return fmt.Errorf("click target became obstructed after %d clicks: %s: %w", completed, describer.targetWindowDescription(p), errSkillTargetObstructed)
 				}
 				if receiver, ok := mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
-					return fmt.Errorf("click target became obstructed after %d clicks: window %d", completed, receiver.targetWindow(p))
+					return fmt.Errorf("click target became obstructed after %d clicks: window %d: %w", completed, receiver.targetWindow(p), errSkillTargetObstructed)
 				}
-				return fmt.Errorf("click target became obstructed after %d clicks", completed)
+				return fmt.Errorf("click target became obstructed after %d clicks: %w", completed, errSkillTargetObstructed)
 			}
 			if err != nil {
 				return fmt.Errorf("could not read pointer position: %w", err)

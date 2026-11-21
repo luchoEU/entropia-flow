@@ -305,6 +305,48 @@ func TestScanDiagnosticSavesClickCapturesAndClearsOldImages(t *testing.T) {
 	}
 }
 
+func TestScanFailurePreservesFullFrameAlongsideReadCrop(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	window := skillWindow{Bounds: skillRect{10, 20, 110, 100}}
+	frame := skillStepFrame{image: image.NewRGBA(image.Rect(0, 0, 100, 80))}
+	read := image.NewRGBA(image.Rect(0, 0, 10, 8))
+	report := skillScanDiagnostic{Outcome: "Extraction panel did not close after retry", image: read}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	attachSkillFailureFrame(&report, &frame, window)
+	dir, err := saveSkillScanDiagnostic(documents, report.image, nil, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	for name, want := range map[string]image.Point{"read.png": {10, 8}, "failure-frame.png": {100, 80}} {
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := png.Decode(f)
+		f.Close()
+		if err != nil || got.Bounds().Size() != want {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if report.FailureFrameRegion == nil || *report.FailureFrameRegion != window.Bounds {
+		t.Fatalf("region=%v", report.FailureFrameRegion)
+	}
+	if _, err := saveSkillScanDiagnostic(documents, nil, nil, skillScanDiagnostic{Outcome: "Scan completed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "failure-frame.png")); !os.IsNotExist(err) {
+		t.Fatalf("stale failure frame: %v", err)
+	}
+}
+
 func TestScanDiagnosticPreservesBothExtractionAttempts(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

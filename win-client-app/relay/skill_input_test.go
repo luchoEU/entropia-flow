@@ -188,6 +188,21 @@ func TestSkillClickHoldsBetweenPressAndRelease(t *testing.T) {
 func (m *fakeSkillMouse) scroll(int) error                { m.scrolls++; return nil }
 func (m *fakeSkillMouse) targetWindow(skillPoint) uintptr { return 123 }
 
+func TestMacWheelStepsPreserveDirectionAndReachTheGame(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	cases := []struct{ delta, want int }{{120, 3}, {-120, -3}, {1, 3}, {-1, -3}, {0, 0}}
+	// ============================================================================
+	// ACT AND ASSERT
+	// ============================================================================
+	for _, tc := range cases {
+		if got := macSkillScrollLines(tc.delta); got != tc.want {
+			t.Errorf("delta %d: got %d lines, want %d", tc.delta, got, tc.want)
+		}
+	}
+}
+
 func TestSkillInputRecordsBlockedClick(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

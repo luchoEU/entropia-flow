@@ -48,6 +48,16 @@ type skillMouse interface {
 	scroll(int) error
 }
 
+func macSkillScrollLines(delta int) int {
+	if delta > 0 {
+		return 3
+	}
+	if delta < 0 {
+		return -3
+	}
+	return 0
+}
+
 func skillPressRelease(down func() error, hold func(), up func() error) error {
 	if err := down(); err != nil {
 		return err
