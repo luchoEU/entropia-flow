@@ -170,6 +170,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated capture, image analysis, OCR, and guarded input services |
 | [win-client-app/relay/skill_service_test.go](win-client-app/relay/skill_service_test.go) | Skill scan service ownership and cancellation tests |
 | [win-client-app/relay/testdata/skill-panel-border.png](win-client-app/relay/testdata/skill-panel-border.png) | Redacted extraction-panel capture used to test border detection |
+| [win-client-app/relay/testdata/skill-panel-response.png](win-client-app/relay/testdata/skill-panel-response.png) | Redacted capture of a visible extraction panel missed during response detection |
 | [win-client-app/relay/testdata/skill-page-dim.png](win-client-app/relay/testdata/skill-page-dim.png) | Dim page-indicator capture used to verify scanner OCR |
 | [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
 | [win-client-app/relay/skill_panel_wait_test.go](win-client-app/relay/skill_panel_wait_test.go) | Extraction panel readiness and cancellation coverage |

@@ -2766,6 +2766,69 @@ func TestObservedPanelAtAlternativeButtonScale(t *testing.T) {
 	}
 }
 
+func TestObservedPanelFromResponseTimeoutCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/skill-panel-response.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid := skillRect{5, 40, 1327, 830}
+	button := skillRect{1278, 756, 1300, 778}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	panel, err := findSkillPanelForObservation(img, skillPoint{}, grid, button)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || panel.Left > 1350 || panel.Right < 1800 || panel.Top > 350 || panel.Bottom < 700 {
+		t.Fatalf("visible extraction panel was not detected: panel=%+v error=%v", panel, err)
+	}
+}
+
+func TestPanelFallbackRejectsDistinctRightEdges(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	candidates := []skillRect{{100, 100, 500, 400}, {110, 110, 650, 400}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, ok := selectAlignedPanelCandidate(candidates, 20)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if ok {
+		t.Fatal("unrelated right edges must remain ambiguous")
+	}
+}
+
+func TestPanelFallbackPrefersCompleteAlignedBorderRegardlessOfOrder(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	complete := skillRect{1338, 338, 1811, 709}
+	partial := skillRect{1337, 337, 1811, 639}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first, firstOK := selectAlignedPanelCandidate([]skillRect{complete, partial}, 22)
+	second, secondOK := selectAlignedPanelCandidate([]skillRect{partial, complete}, 22)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !firstOK || !secondOK || first != complete || second != complete {
+		t.Fatalf("complete border changed with ordering: %+v %v / %+v %v", first, firstOK, second, secondOK)
+	}
+}
+
 func TestCrowdedPanelCandidatesRequireCompleteBoundedArea(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

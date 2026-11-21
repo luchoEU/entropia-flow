@@ -3966,6 +3966,22 @@ it('does not recheck the covered button after ambiguous panel borders', async ()
     expect(rectangles).toBe(1);
 });
 
+it('checks bounded panel labels after the opening response times out without a border', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'responseWait', responseKind: 'open', responseElapsed: 5000, responseDelay: 200, panelOpenRetried: true, window: { bounds: { left: 0, top: 0, right: 1920, bottom: 1080 } }, grid: { rectangle: { left: 0, top: 0, right: 1327, bottom: 830 }, buttons: { right: { left: 1278, top: 756, right: 1300, bottom: 778 } } } };
+    const source = `function panelMachine(sub){if(sub.step==='panelRectangle')throw new Error('bounded panel fallback');} ` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, { wait: async () => null }, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('bounded panel fallback');
+});
+
 it('finds panel controls from bounded labels after ambiguous borders', async () => {
     // ============================================================================
     // ARRANGE

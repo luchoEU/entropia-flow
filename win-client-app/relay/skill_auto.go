@@ -638,6 +638,12 @@ func findSkillPanelRegionWithFaintFallback(img image.Image, origin skillPoint, g
 // and controls before issuing input.
 func findSkillPanelForObservation(img image.Image, origin skillPoint, grid, button skillRect, collectCrowded ...bool) (skillRect, error) {
 	panel, err := findSkillPanelRegionWithFaintFallback(img, origin, grid, button, nil, collectCrowded...)
+	var ambiguous *skillPanelCandidatesError
+	if errors.As(err, &ambiguous) {
+		if selected, ok := selectAlignedPanelCandidate(ambiguous.candidates, button.Right-button.Left); ok {
+			return selected, nil
+		}
+	}
 	if !errors.Is(err, errSkillPanelNotFound) {
 		return panel, err
 	}
@@ -648,7 +654,33 @@ func findSkillPanelForObservation(img image.Image, origin skillPoint, grid, butt
 	}
 	left, top := button.Left+(width-scaledWidth)/2, button.Top+(height-scaledHeight)/2
 	scaled := skillRect{left, top, left + scaledWidth, top + scaledHeight}
-	return findSkillPanelRegionWithFaintFallback(img, origin, grid, scaled, nil, collectCrowded...)
+	panel, err = findSkillPanelRegionWithFaintFallback(img, origin, grid, scaled, nil, collectCrowded...)
+	if errors.As(err, &ambiguous) {
+		if selected, ok := selectAlignedPanelCandidate(ambiguous.candidates, width); ok {
+			return selected, nil
+		}
+	}
+	return panel, err
+}
+
+// These are observations only. Callers independently verify the panel labels,
+// close control, and protected confirmation area before sending any input.
+func selectAlignedPanelCandidate(candidates []skillRect, buttonWidth int) (skillRect, bool) {
+	if len(candidates) < 2 || buttonWidth < 8 {
+		return skillRect{}, false
+	}
+	best := candidates[0]
+	for _, candidate := range candidates[1:] {
+		if candidate.Top < best.Top-2 || (absPanel(candidate.Top-best.Top) <= 2 && candidate.Bottom > best.Bottom) {
+			best = candidate
+		}
+	}
+	for _, candidate := range candidates {
+		if absPanel(candidate.Right-best.Right) > buttonWidth || absPanel(candidate.Left-best.Left) > 2*buttonWidth || candidate.Top < best.Top-2 || candidate.Bottom > best.Bottom+2 {
+			return skillRect{}, false
+		}
+	}
+	return best, true
 }
 
 func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, button skillRect, point *skillPoint, threshold int, collectCrowded ...bool) (skillRect, error) {
