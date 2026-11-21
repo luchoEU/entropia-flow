@@ -1,5 +1,46 @@
 import { expect, it, jest } from 'bun:test';
 import { SkillScannerUi, type SkillScannerBackend } from './skillScannerUi';
+import { saveSkillAmbiguities } from './skillScannerUi';
+
+it('saves each ambiguous capture and a separate report with its OCR candidates', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const writes: Array<{ path: string; value: string | ArrayBuffer }> = [];
+    const rows = [{ name: 'Alertness', points: '3450', maximum: '', page: 5, ambiguity: { candidates: ['441', '', '4141', '741'], rgb: 'YWJj', width: 1, height: 1 } }];
+    const files = { writeFile: async (path: string, value: string) => { writes.push({ path, value }); }, writeBinaryFile: async (path: string, value: ArrayBuffer) => { writes.push({ path, value }); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await saveSkillAmbiguities('/Downloads/scan.csv', rows, files, () => new Uint8Array([1, 2]).buffer);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe('/Downloads/scan-ambiguities.csv');
+    expect(writes[0].path).toBe('/Downloads/scan-ambiguity-1.png');
+    expect(writes[1].value).toContain('Alertness');
+    expect(writes[1].value).toContain('4141');
+    expect(writes[1].value).toContain('scan-ambiguity-1.png');
+});
+
+it('saves the ambiguity report and identifies a capture that could not be saved', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let report = '';
+    const rows = [{ name: 'Alertness', points: '3450', maximum: '', page: 5, ambiguity: { candidates: ['441', '741'], rgb: '', width: 1, height: 1 } }];
+    const files = { writeFile: async (_path: string, value: string) => { report = value; }, writeBinaryFile: async () => { throw new Error('disk full'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = saveSkillAmbiguities('/Downloads/scan.csv', rows, files, () => new ArrayBuffer(0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Images could not be saved: scan-ambiguity-1.png');
+    expect(report).toContain('Alertness');
+    expect(report).toContain('scan-ambiguity-1.png');
+});
 
 it('shows a short error without exposing diagnostic coordinates', async () => {
     // ============================================================================

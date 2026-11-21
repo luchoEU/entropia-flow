@@ -3506,7 +3506,7 @@ it('resolves a conflicting whole-value retry with independently verified digits'
     // ARRANGE
     // ============================================================================
     const digits=[100,120,140].map(left=>({digit:{left,top:100,right:left+8,bottom:112}}));
-    const state={phase:'valueTie',valueFirst:'105',valueSecond:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{pairs:digits,close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220}}};
+    const state={phase:'valueTie',valueFirst:'105',valueSecond:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{value:{left:90,top:90,right:160,bottom:120},pairs:digits,close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220}}};
     const source=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
     const calls:any[]=[];
     const ops={ocr:async(args:any)=>{calls.push(args);return {text:['1,65','1','0','5'][calls.length-1]};},wait:async()=>null,step:async()=>{throw new Error('verified');}};
@@ -3520,8 +3520,8 @@ it('resolves a conflicting whole-value retry with independently verified digits'
     const shortSource=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(shortState)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
     await expect(runSkillLayoutWorkflow(shortSource,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('verified');
     expect(calls.slice(1)).toHaveLength(3);
-    const mismatch={...ops,ocr:async(args:any)=>({text:args.singleCharacter?'6':'1,65'})};
-    await expect(runSkillLayoutWorkflow(source,mismatch,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('Extraction value OCR disagreed');
+    const mismatch={...ops,ocr:async(args:any)=>({text:args.singleCharacter?'6':'1,65'}),sample:async()=>({rgb:'YWJj'}),step:async()=>{throw new Error('ambiguous close');}};
+    await expect(runSkillLayoutWorkflow(source,mismatch,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('ambiguous close');
 });
 
 it('retries an unreadable verification digit and requires agreement with a whole-value read', async () => {
@@ -3529,7 +3529,7 @@ it('retries an unreadable verification digit and requires agreement with a whole
     // ARRANGE
     // ============================================================================
     const digit = {left:120,top:100,right:128,bottom:112};
-    const state = {phase:'verifyDigitNext',verifyDigitIndex:1,verifyDigits:'1',valueFirst:'14',valueSecond:'',valueThird:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{pairs:[{digit},{digit}]}};
+    const state = {phase:'verifyDigitNext',verifyDigitIndex:1,verifyDigits:'1',valueFirst:'14',valueSecond:'',valueThird:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{value:{left:90,top:90,right:160,bottom:120},close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220},pairs:[{digit},{digit}]},row:{name:'Test'}};
     const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     const calls:any[]=[];
     const ops={ocr:async(args:any)=>{calls.push(args);if(calls.length===1)throw new Error('single digit could not be read');return {text:'4'};},wait:async()=>null,step:async()=>{throw new Error('verified');}};
@@ -3543,8 +3543,8 @@ it('retries an unreadable verification digit and requires agreement with a whole
     await expect(run).rejects.toThrow('verified');
     expect(calls).toHaveLength(2);
     expect(calls[1]).toMatchObject({engine:'rapid-digit',numeric:true,scale:2});
-    const disagreementOps={ocr:async(args:any)=>{if(args.engine==='tesseract')throw new Error('single digit could not be read');return {text:'5'};},wait:async()=>null};
-    await expect(runSkillLayoutWorkflow(source,disagreementOps,new AbortController().signal,executeLayoutJavaScript,state)).rejects.toThrow('Extraction value OCR disagreed');
+    const disagreementOps={ocr:async(args:any)=>{if(args.engine==='tesseract')throw new Error('single digit could not be read');return {text:'5'};},wait:async()=>null,sample:async()=>({rgb:'YWJj'}),step:async()=>{throw new Error('ambiguous close');}};
+    await expect(runSkillLayoutWorkflow(source,disagreementOps,new AbortController().signal,executeLayoutJavaScript,state)).rejects.toThrow('ambiguous close');
 });
 
 it('records inconsistent digit counts and stops before reading or clicking', async () => {
@@ -4089,6 +4089,45 @@ it('verifies points containing 1 or 7 and rejects unresolved OCR disagreement', 
     expect(calls.map(c => [c.engine, c.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
 });
 
+it('captures an ambiguous extraction value instead of stopping the scan', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'verifyDigitNext', verifyDigitIndex: 3, verifyDigits: '741', valueFirst: '441', valueSecond: '', valueThird: '4141', row: { name: 'Melee Damage Assessment', points: '3409' }, panel: { close:{left:60,top:10,right:70,bottom:20}, forbidden:{left:80,top:80,right:90,bottom:90}, pairs: [{}, {}, {}], value: { left: 10, top: 10, right: 40, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let request: any, capturedState: any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, { sample: async args => { request = args; return {rgb:'YWJj'}; }, step: async () => { throw new Error('captured'); } }, new AbortController().signal, executeLayoutJavaScript, state, () => {}, value => { capturedState = value; });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('captured');
+    expect(request).toMatchObject({ region: { left: 6, top: 6, right: 44, bottom: 24 }, stride: 1 });
+    expect(capturedState.ambiguity).toMatchObject({ candidates: ['441', '', '4141', '741', ''], rgb: 'YWJj', width: 38, height: 18 });
+});
+
+it('records an ambiguous skill without contributing to the stop streak', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const ambiguity = { candidates: ['441', '4141', '741'], rgb: 'YWJj', width: 1, height: 1 };
+    const state = { phase: 'testRecord', sortVerified: true, nearCount: 2, row: { name: 'Melee Damage Assessment', points: '3,409.24' }, page: 5, seen: [], seenPages: [], cursor: 0, ambiguity };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"').replace("if(!s.phase){", "if(s.phase==='testRecord')return record('');if(!s.phase){");
+    let recorded: any, nextState: any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, { record: async value => { recorded = value; throw new Error('recorded'); } }, new AbortController().signal, executeLayoutJavaScript, state, () => {}, value => { nextState = value; });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('recorded');
+    expect(recorded).toMatchObject({ name: state.row.name, maximum: '', ambiguity });
+    expect(nextState).toMatchObject({ phase: 'nextRow', nearCount: 0, cursor: 1 });
+});
+
 it('skips Tesseract when the double-size reading agrees and rejects three different values', async () => {
     // ============================================================================
     // ARRANGE
@@ -4096,14 +4135,14 @@ it('skips Tesseract when the double-size reading agrees and rejects three differ
     const state = { phase: 'value', digitText: '17', panel: { pairs: [{}, {}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
     const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     const calls: string[] = [];
-    const run = (rapid: string, tie: string) => runSkillLayoutWorkflow(source, { ocr: async (args: any) => { calls.push(args.engine); return { text: args.engine === 'rapid' ? rapid : tie }; }, wait: async () => null, step: async () => { throw new Error('closing'); } }, new AbortController().signal, executeLayoutJavaScript, state);
+    const run = (rapid: string, tie: string) => runSkillLayoutWorkflow(source, { ocr: async (args: any) => { calls.push(args.engine); return { text: args.engine === 'rapid' ? rapid : tie }; }, wait: async () => null, step: async () => { throw new Error('closing'); }, sample:async()=>({rgb:'YWJj'}) }, new AbortController().signal, executeLayoutJavaScript, state);
     // ============================================================================
     // ACT AND ASSERT
     // ============================================================================
     await expect(run('17', '')).rejects.toThrow('closing');
     expect(calls).toEqual(['rapid']);
     calls.length = 0;
-    await expect(run('11', '71')).rejects.toThrow('Extraction value OCR disagreed: 17 / 11 / 71');
+    await expect(run('11', '71')).rejects.toThrow('closing');
     expect(calls).toEqual(['rapid', 'tesseract']);
 });
 
@@ -4111,13 +4150,13 @@ it('accepts an extraction value with an OCR separator only when its digits agree
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const state = { phase: 'valueTie', valueFirst: '14', valueSecond: '', panel: { pairs: [{}, {}] }, clicks: 10 };
+    const state = { phase: 'valueTie', valueFirst: '14', valueSecond: '', panel: { pairs: [{}, {}], value:{left:10,top:10,right:30,bottom:20}, close:{left:40,top:10,right:50,bottom:20}, forbidden:{left:80,top:80,right:90,bottom:90} }, window:{bounds:{left:0,top:0,right:100,bottom:100}}, row:{name:'Test'}, clicks: 10 };
     const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const run = (text: string) => runSkillLayoutWorkflow(source, { ocr: async () => ({ text }), wait: async () => { throw new Error('verified'); } }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    const run = (text: string) => runSkillLayoutWorkflow(source, { ocr: async () => ({ text }), wait: async () => { throw new Error('verified'); }, sample:async()=>({rgb:'YWJj'}), step:async()=>{throw new Error('ambiguous close');} }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ============================================================================
     // ACT AND ASSERT
     // ============================================================================
     await expect(run('1,4')).rejects.toThrow('verified');
-    await expect(run('1,7')).rejects.toThrow('Extraction value OCR disagreed');
-    await expect(run('1,,4')).rejects.toThrow('Extraction value OCR disagreed');
+    await expect(run('1,7')).rejects.toThrow('ambiguous close');
+    await expect(run('1,,4')).rejects.toThrow('ambiguous close');
 });

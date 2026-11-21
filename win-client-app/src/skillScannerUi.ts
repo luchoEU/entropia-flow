@@ -34,6 +34,41 @@ function diagnosticNotice(value: string): string {
 }
 
 type Download = (name: string, csv: string) => Promise<string | void> | string | void;
+type AmbiguityFiles = { writeFile(path: string, value: string): Promise<unknown>; writeBinaryFile(path: string, value: ArrayBuffer): Promise<unknown> };
+
+function encodeAmbiguityImage(value: NonNullable<SkillScanRow['ambiguity']>): ArrayBuffer {
+    const { width, height, rgb } = value;
+    if (width < 1 || height < 1 || width * height > 1000000) throw new Error('Invalid ambiguity image size');
+    const bytes = atob(rgb);
+    if (bytes.length !== width * height * 3) throw new Error('Incomplete ambiguity image');
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Image encoding is unavailable');
+    const pixels = context.createImageData(width, height);
+    for (let i = 0; i < width * height; i++) { pixels.data[i * 4] = bytes.charCodeAt(i * 3); pixels.data[i * 4 + 1] = bytes.charCodeAt(i * 3 + 1); pixels.data[i * 4 + 2] = bytes.charCodeAt(i * 3 + 2); pixels.data[i * 4 + 3] = 255; }
+    context.putImageData(pixels, 0, 0);
+    const png = atob(canvas.toDataURL('image/png').split(',')[1]);
+    return Uint8Array.from(png, char => char.charCodeAt(0)).buffer;
+}
+
+export async function saveSkillAmbiguities(csvPath: string, rows: SkillScanRow[], files: AmbiguityFiles, encode = encodeAmbiguityImage): Promise<string> {
+    const ambiguous = rows.filter(row => row.ambiguity);
+    if (!ambiguous.length) return '';
+    const stem = csvPath.replace(/\.csv$/i, ''), separator = Math.max(stem.lastIndexOf('/'), stem.lastIndexOf('\\'));
+    const base = stem.slice(separator + 1), report = `${stem}-ambiguities.csv`;
+    const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const entries = [['Skill name', 'Recognized values', 'Capture filename']];
+    const errors: string[] = [];
+    for (let index = 0; index < ambiguous.length; index++) {
+        const row = ambiguous[index], filename = `${base}-ambiguity-${index + 1}.png`;
+        try { await files.writeBinaryFile(`${stem}-ambiguity-${index + 1}.png`, encode(row.ambiguity!)); }
+        catch { errors.push(filename); }
+        entries.push([row.name, JSON.stringify(row.ambiguity!.candidates), filename]);
+    }
+    await files.writeFile(report, entries.map(row => row.map(escape).join(',')).join('\r\n') + '\r\n');
+    if (errors.length) throw new Error(`Ambiguity report saved: ${report}. Images could not be saved: ${errors.join(', ')}`);
+    return report;
+}
 const downloadCsv: Download = async (_name, csv) => {
     const separator = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? '/' : '\\';
     const directory = (await Neutralino.os.getPath('downloads')).replace(/[\\/]/g, separator).replace(/[\\/]+$/, '');
@@ -230,6 +265,15 @@ export class SkillScannerUi {
             const saved = `CSV saved${typeof path === 'string' && path ? `: ${path}` : '.'}`;
             if (/^(Scan stopped|Scan failed)/.test(priorStatus)) { this.status = priorStatus; this.csvStatus = saved; }
             else this.status = `${priorStatus} ${saved}`;
+            if (this.rows.some(row => row.ambiguity)) {
+                try {
+                    if (typeof path !== 'string' || !path) throw new Error('CSV path unavailable');
+                    const report = await saveSkillAmbiguities(path, this.rows, Neutralino.filesystem);
+                    this.supplementalStatus += `${this.supplementalStatus ? '\n' : ''}Ambiguity report saved: ${report}`;
+                } catch (error) {
+                    this.supplementalStatus += `${this.supplementalStatus ? '\n' : ''}Ambiguity files could not all be saved: ${error instanceof Error ? error.message : String(error)}`;
+                }
+            }
         } catch (error) {
             this.saveFailed = true;
             this.status = 'CSV could not be saved. Use Retry save.';
