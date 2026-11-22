@@ -194,6 +194,154 @@ func TestTesseractReadsSavedPage(t *testing.T) {
 	}
 }
 
+func TestExtractionValueOCRReadsAmbiguousCaptures(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract unavailable")
+	}
+	for _, expected := range []string{"441", "473", "1714"} {
+		t.Run(expected, func(t *testing.T) {
+			f, err := os.Open(filepath.Join("testdata", "skill-ambiguity-"+expected+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			img, err := png.Decode(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// ============================================================================
+			// ACT
+			// ============================================================================
+			var value string
+			boxes := map[string][]skillRect{
+				"441":  {{7, 6, 14, 17}, {37, 6, 45, 17}, {68, 5, 75, 18}},
+				"473":  {{7, 6, 14, 17}, {37, 5, 45, 17}, {67, 5, 75, 18}},
+				"1714": {{7, 6, 13, 19}, {36, 6, 44, 18}, {67, 6, 74, 19}, {97, 7, 105, 18}},
+			}
+			for i := 0; i < len(expected); i++ {
+				box := boxes[expected][i]
+				crop, cropErr := skillVerificationCrop(img, skillPoint{}, skillRect{box.Left - 2, box.Top - 2, box.Right + 2, box.Bottom + 2})
+				if cropErr != nil {
+					t.Fatal(cropErr)
+				}
+				digit, digitErr := recognizeSkillDigit(context.Background(), crop)
+				if digitErr != nil {
+					t.Fatalf("digit %d: %v", i, digitErr)
+				}
+				value += digit
+			}
+			// ============================================================================
+			// ASSERT
+			// ============================================================================
+			if err != nil || value != expected {
+				t.Fatalf("value=%q, want %q, error=%v", value, expected, err)
+			}
+		})
+	}
+}
+
+func TestExtractionDigitOCRReadsWhiteDigitAndRejectsBlank(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract unavailable")
+	}
+	f, err := os.Open(filepath.Join("testdata", "skill-extraction-zero.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, readErr := recognizeSkillDigit(context.Background(), img)
+	_, blankErr := recognizeSkillDigit(context.Background(), image.NewRGBA(image.Rect(0, 0, 12, 16)))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if readErr != nil || value != "0" || blankErr == nil {
+		t.Fatalf("white digit=%q error=%v blank=%v", value, readErr, blankErr)
+	}
+}
+
+func TestExtractionDigitOCRSupportsMixedColors(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract unavailable")
+	}
+	read := func(name string) image.Image {
+		f, err := os.Open(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		img, err := png.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	green := read("skill-ambiguity-441.png")
+	greenCrop, err := skillVerificationCrop(green, skillPoint{}, skillRect{5, 4, 16, 19})
+	if err != nil {
+		t.Fatal(err)
+	}
+	white := read("skill-extraction-zero.png")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first, firstErr := recognizeSkillDigit(context.Background(), greenCrop)
+	second, secondErr := recognizeSkillDigit(context.Background(), white)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if firstErr != nil || secondErr != nil || first+second != "40" {
+		t.Fatalf("mixed digits=%q%q errors=%v/%v", first, second, firstErr, secondErr)
+	}
+}
+
+func TestTesseractReadsIsolatedDimPreviousPageDigit(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract unavailable")
+	}
+	f, err := os.Open(filepath.Join("testdata", "skill-page-two-dim.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crop, err := skillVerificationCrop(img, skillPoint{}, skillRect{0, 0, 15, 23})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := tesseractSkillSingleDigit(context.Background(), crop)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "2" {
+		t.Fatalf("value=%q error=%v", value, err)
+	}
+}
+
 func TestPointsFallbackPrefersUnambiguousRapid(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

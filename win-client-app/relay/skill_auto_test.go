@@ -54,6 +54,74 @@ func TestExtractGridReferenceWithSelectedRow(t *testing.T) {
 	}
 }
 
+func TestGridReferenceFromClubsSafetyCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/skill-grid-safety-clubs.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillRect{-1920, -1080, 0, 0}
+	reference := skillRect{-1916, -1036, -597, -250}
+	anchor := skillRect{-643, -325, -619, -301}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	validErr := primitiveVerifyGridReference(img, window, reference, anchor)
+	wrong := reference
+	wrong.Top = -705
+	wrongErr := primitiveVerifyGridReference(img, window, wrong, anchor)
+	shifted := reference
+	shifted.Left += 70
+	shiftedErr := primitiveVerifyGridReference(img, window, shifted, anchor)
+	blank := image.NewRGBA(img.Bounds())
+	blankErr := primitiveVerifyGridReference(blank, window, reference, anchor)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if validErr != nil {
+		t.Errorf("visible grid reference was rejected: %v", validErr)
+	}
+	if wrongErr == nil {
+		t.Error("selected row must not be accepted as the grid top")
+	}
+	if shiftedErr == nil || blankErr == nil {
+		t.Fatalf("shifted and blank references must be rejected: shifted=%v blank=%v", shiftedErr, blankErr)
+	}
+}
+
+func TestNextPageArrowCaptureContainsEdgeAndArrow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/skill-next-page-dim.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	region := skillRect{-653, -907, -585, -879}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	components, err := skillGenericComponents(img, region, skillColorFilter{MinRed: 60, MinGreen: 60, MinBlue: 60})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(components) != 2 || components[0]["bounds"] != (skillRect{-628, -896, -624, -889}) || components[1]["bounds"] != (skillRect{-591, -895, -588, -879}) {
+		t.Fatalf("unexpected arrow components: %v, %v", components, err)
+	}
+}
+
 func TestExtractGridDetectionWithSelectedRowAtSmallScale(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

@@ -325,7 +325,7 @@ function extractionTimingPart(value: unknown, action: string): string | undefine
     if (s.afterInput === 'preparePanel' && s.batchRemaining > 0 && ['proofStart','proof','responseBaseline','inputDone'].includes(phase)) return 'click-batch';
     if ((s.clicks > 0 || s.batchStarted) && (phase === 'panel' || phase.startsWith('digitCount') || phase === 'digitRetryCapture' || phase === 'digitRetryRefresh')) return 'digit-controls';
     if (phase.startsWith('valueStable') || phase.startsWith('valueWait')) return 'image-settling';
-    if (['fastValue','readDigit','startDigit','digitValue','fullValue','digitFallback','oneValueFallback','oneValueConfirm','valueVerify','valueTie','verifyDigitNext','verifyDigitRead','verifyDigitRapid'].includes(phase)) return 'value-ocr';
+    if (['readDigit','startDigit','digitValue'].includes(phase)) return 'value-ocr';
     return undefined;
 }
 
@@ -396,6 +396,7 @@ async function writeScannerClientStage(stage: string, detail?: string, extra?: {
 export function scannerTimingRecorder(context: () => { page: number; step: string }): (event: ScannerOperationTiming) => void {
     const events: Array<ScannerOperationTiming & { page: number; step: string }> = [];
     const gridDetection: Array<ScannerOperationTiming & { page: number; step: string }> = [];
+    const viewportObservations: Array<ScannerOperationTiming & { page: number; step: string }> = [];
     const extractionTimings: Record<string, Record<string, {count: number; durationMs: number}>> = {};
     let active: (ScannerOperationTiming & { page: number; step: string }) | undefined, pending = '', writing = false;
     const write = async () => {
@@ -413,12 +414,13 @@ export function scannerTimingRecorder(context: () => { page: number; step: strin
         if (event.durationMs === undefined) active = item;
         else { active = undefined; events.push(item); if (events.length > 200) events.shift(); }
         if (event.durationMs !== undefined && (event.observation?.kind === 'grid-header-ocr' || event.observation?.kind === 'grid-header-candidates')) { gridDetection.push(item); if (gridDetection.length > 32) gridDetection.shift(); }
+        if (event.durationMs !== undefined && event.observation?.kind === 'scroll-overlap') { viewportObservations.push(item); if (viewportObservations.length > 1024) viewportObservations.shift(); }
         if (event.extractionPart && event.durationMs !== undefined && Number.isFinite(event.durationMs) && event.durationMs >= 0) {
             const part = extractionTimings[event.extractionPart] ??= {};
             const total = part[event.action] ??= { count: 0, durationMs: 0 };
             total.count++; total.durationMs += event.durationMs;
         }
-        pending = JSON.stringify({ active, events, gridDetection, extractionTimings });
+        pending = JSON.stringify({ active, events, gridDetection, viewportObservations, extractionTimings });
         if (!writing) void write();
     };
 }

@@ -36,6 +36,11 @@ func TestReferenceBordersPermitOneDarkQuarterOnly(t *testing.T) {
 		img.Set(x, ref.Top, white)
 		img.Set(x, ref.Bottom-1, white)
 	}
+	for y := ref.Top; y < ref.Bottom; y++ {
+		for x := ref.Left - 5; x < ref.Left; x++ {
+			img.Set(x, y, white)
+		}
+	}
 	for y := 60; y < ref.Bottom; y++ {
 		for x := ref.Right; x < ref.Right+5; x++ {
 			img.Set(x, y, white)

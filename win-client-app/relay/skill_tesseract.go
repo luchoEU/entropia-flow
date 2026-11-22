@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +86,49 @@ func tesseractSkillSingleDigit(ctx context.Context, img image.Image) (string, er
 	value = strings.TrimSpace(value)
 	if len(value) != 1 || value[0] < '0' || value[0] > '9' {
 		return "", fmt.Errorf("single digit could not be read")
+	}
+	return value, nil
+}
+
+func recognizeSkillDigit(ctx context.Context, img image.Image) (string, error) {
+	if img == nil || img.Bounds().Dx() < 1 || img.Bounds().Dy() < 1 || img.Bounds().Dx() > 64 || img.Bounds().Dy() > 64 {
+		return "", fmt.Errorf("invalid extraction digit crop")
+	}
+	b := img.Bounds()
+	greenCount := 0
+	classify := func(x, y int) bool {
+		r, g, blue, _ := img.At(x, y).RGBA()
+		return g > 100*257 && uint64(g)*100 > uint64(r)*120 && uint64(g)*100 > uint64(blue)*110
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if classify(x, y) {
+				greenCount++
+			}
+		}
+	}
+	if greenCount < 5 {
+		return tesseractSkillSingleDigit(ctx, img)
+	}
+	const padding, scale = 6, 4
+	mask := image.NewRGBA(image.Rect(0, 0, b.Dx()+2*padding, b.Dy()+2*padding))
+	draw.Draw(mask, mask.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if classify(x, y) {
+				mask.Set(x-b.Min.X+padding, y-b.Min.Y+padding, color.White)
+			}
+		}
+	}
+	resized := image.NewRGBA(image.Rect(0, 0, mask.Bounds().Dx()*scale, mask.Bounds().Dy()*scale))
+	draw.NearestNeighbor.Scale(resized, resized.Bounds(), mask, mask.Bounds(), draw.Src, nil)
+	value, err := runSkillTesseract(ctx, resized, "10", true, false)
+	value = strings.TrimSpace(value)
+	if err != nil {
+		return "", err
+	}
+	if len(value) != 1 || value[0] < '0' || value[0] > '9' {
+		return "", fmt.Errorf("extraction digit could not be read")
 	}
 	return value, nil
 }

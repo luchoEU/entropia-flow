@@ -844,6 +844,27 @@ it('verifies a dim previous-page digit while returning to page one', async () =>
     await expect(runSkillLayoutWorkflow(source,wrong,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('Could not verify previous page');
 });
 
+it('reads the isolated current digit after all full previous-page reads fail', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'verifyBackThreshold', page: 1, backPage: 3, totalPages: 14, pageRegion: { left: -701, top: -904, right: -655, bottom: -881 } };
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const reads: any[] = [];
+    const ops = { ocr: async (args: any) => { reads.push(args); return { text: args.singleCharacter ? '2' : '' }; }, wait: async () => { throw new Error('previous page verified'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('previous page verified');
+    expect(reads[1]).toMatchObject({ engine: 'tesseract', singleCharacter: true, region: { left: -701, top: -904, right: -686, bottom: -881 } });
+    const wrong = { ...ops, ocr: async (args: any) => ({ text: args.singleCharacter ? '7' : '' }) };
+    await expect(runSkillLayoutWorkflow(source, wrong, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' })).rejects.toThrow('Could not verify previous page');
+});
+
 it('retries page OCR when the initial previous-page reading errors', async () => {
     // ============================================================================
     // ARRANGE
@@ -1201,6 +1222,28 @@ it('retains compact page and points when later header OCR misses them', async ()
     expect(result.totalPages).toBe(14);
 });
 
+it('retains the agreed page total when fallback OCR drops a digit', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const b=(left:number,top:number,right:number,bottom:number)=>({left,top,right,bottom});
+    const page={text:'2/14',bounds:b(954,437,986,451)},points={text:'Points',bounds:b(955,483,984,494)};
+    const compact=[{text:'ALL CATEGORIES',bounds:b(30,437,133,451)},page,{text:'Rank',bounds:b(278,481,304,494)},points];
+    const wide=[{text:'ALL CATEGORIES',bounds:b(30,437,133,451)},page,{text:'Ranl',bounds:b(280,484,300,492)}];
+    const fallback=[{text:'ALL CATEGORIES',bounds:b(29,437,133,456)},{text:'= Name',bounds:b(33,475,82,496)},{text:'Rank',bounds:b(281,484,301,492)},{text:'Pomts 4',bounds:b(955,482,994,496)},{text:'2/4',bounds:b(954,437,986,451)}];
+    const state={step:'headers',window:b(5,283,1502,1211),gridRect:b(5,322,1035,981),visualButtons:{right:b(995,910,1019,934),left:b(956,910,980,934)},headerRegion:b(5,322,1035,520),headerWideRegion:b(5,322,1035,620)};
+    const source=`if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n`+SKILL_GRID_DETECTION_WORKFLOW;
+    let n=0;const ops={wait:async()=>null,ocr:async()=>({lines:[compact,wide,fallback][n++]})};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result=await runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{step:'test'}) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.totalPages).toBe(14);
+});
+
 it('detects the grid using OCR replay from the saved game capture', async () => {
     // ARRANGE
     const path = process.env.ENTROPIA_HEADER_REPLAY;
@@ -1286,6 +1329,25 @@ it('keeps the first complete row when OCR reports a taller header', async () => 
     // ASSERT
     // ============================================================================
     expect(result.rows.map(row => row.position.y)).toEqual([211, 265, 319, 373, 427, 481]);
+});
+
+it('keeps a readable last skill when its row extends slightly below the viewport', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const grid = { mode: 'extract', window: box(0, 0, 1920, 1080), nameHeader: box(40, 230, 110, 246), rankHeader: box(350, 230, 390, 246), pointsHeader: box(1220, 230, 1260, 246), buttons: { right: box(1277, 741, 1301, 765) } };
+    const centers = [278, 343, 408, 473, 538, 603, 668];
+    const lines = centers.map(y => ({ text: y === 668 ? '2,236.04' : '3,000.00', bounds: box(1210, y - 7, 1280, y + 7) }));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_ROW_DETECTION_WORKFLOW, { ocr: async () => ({ lines }) }, new AbortController().signal, executeLayoutJavaScript, { grid }) as { rows: Array<{ position: { y: number }; nameRegion: { bottom: number } }> };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.rows.at(-1)?.position.y).toBe(668);
+    expect(result.rows.at(-1)?.nameRegion.bottom).toBeLessThanOrEqual(693);
 });
 
 it('uses the visible divider above the Skills & Professions detail panel as the row boundary', async () => {
@@ -1512,6 +1574,22 @@ it('groups a dim next-page arrow split into adjacent components', async () => {
     expect(result.point).toEqual({x:1230,y:212});
     const ambiguous = [...components, {bounds:{left:1210,top:208,right:1214,bottom:216},pixels:10}];
     await expect(runSkillLayoutWorkflow(SKILL_PAGE_ARROW_WORKFLOW, {components:async () => ({components:ambiguous})}, new AbortController().signal, executeLayoutJavaScript, {grid})).rejects.toThrow('arrow is unclear');
+});
+
+it('ignores the viewport edge touching a dim next-page arrow crop', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid = { window: { left: -1920, top: -1080, right: 0, bottom: 0 }, pageIndicator: { left: -700, top: -902, right: -657, bottom: -884 }, buttons: { right: { left: -643, top: -325, right: -619, bottom: -301 } } };
+    const components = [{ bounds: { left: -628, top: -896, right: -624, bottom: -889 }, pixels: 13 }, { bounds: { left: -591, top: -895, right: -588, bottom: -879 }, pixels: 25 }];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_PAGE_ARROW_WORKFLOW, { components: async () => ({ components }) }, new AbortController().signal, executeLayoutJavaScript, { grid }) as { point: { x: number; y: number } };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.point).toEqual({ x: -626, y: -893 });
 });
 
 it('retries a dim page arrow at a lower threshold without accepting ambiguity', async () => {
@@ -2184,7 +2262,7 @@ function pageMachine(){return {done:true,result:{point:{x:1043,y:121}}};}
         rectangle: async () => ({ rectangle: { left: 700, top: 300, right: 1200, bottom: 700 } }),
         hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } }),
         restoreOverlays: async () => ({}), wait: async () => null, step: async () => null,
-        page: async (n: unknown) => { pages.push(n as number); }, sample: async () => ({ rgb: String(revision) }),
+        page: async (n: unknown) => { pages.push(n as number); }, sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? value : String(revision) }),
         ocr: async (input: unknown) => {
             const a = input as { numeric?: boolean; engine?: string; region: { left: number; top: number } };
             if (a.engine === 'rapid') return { text: value };
@@ -2239,7 +2317,7 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     let revision = 0;
     const operations = {
         rectangle: async () => ({ rectangle: { left: 700, top: 300, right: 1200, bottom: 700 } }),
-        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } }), wait: async () => null, step: async () => null, page: async () => null, sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }),
+        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } }), wait: async () => null, step: async () => null, page: async () => null, sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(value) : 'anchor' }),
         ocr: async (input: unknown) => { const a = input as { numeric?: boolean; region: { left: number; right: number; top: number } }; if (a.region.top < 130) return { text: '1/14' }; if (!a.numeric && a.region.left !== 0 && a.region.top < 600) titleReads++; if (a.numeric) { if (a.region.right - a.region.left > 30) { fullReads++; return { text: value === 1 ? '00' : String(value).padStart(2, '0') }; } digitReads++; return { text: String(value).padStart(2, '0')[a.region.left < 930 ? 0 : 1] }; } return { lines: a.region.left === 0 ? [] : [{ text: 'Aim', bounds: { left: 1, top: 1, right: 2, bottom: 2 } }] }; },
         components: async () => { componentReads++; return {}; },
         click: async (input: unknown) => { revision++; const a = input as { point: { x: number }; clickCount?: number }; if (a.point.x === 918) { value = Math.min(25, value + (a.clickCount || 1)); increments += a.clickCount || 1; } return { ok: true }; },
@@ -2255,8 +2333,8 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     await expect(run).rejects.toThrow('recorded');
     expect(increments).toBe(26);
     expect(recorded?.maximum).toBe('25');
-    expect(fullReads).toBeGreaterThanOrEqual(4);
-    expect(digitReads).toBe(0);
+    expect(fullReads).toBe(0);
+    expect(digitReads).toBeGreaterThanOrEqual(2);
     expect(componentReads).toBeGreaterThanOrEqual(1);
     expect(titleReads).toBeGreaterThanOrEqual(1);
 });
@@ -2264,7 +2342,7 @@ function pageMachine(){throw new Error('Unexpected page advance');}
 it('keeps the current capture while reading individual extraction digits', async () => {
     // ARRANGE
     const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'readDigit', digitIndex: 0, panel: { pairs: [{ digit: { left: 10, top: 10, right: 15, bottom: 20 } }] } };
+    const state = { phase: 'readDigit', digitIndex: 0, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, panel: { pairs: [{ digit: { left: 10, top: 10, right: 15, bottom: 20 } }] } };
     let observed: unknown;
     // ACT
     const run = runSkillLayoutWorkflow(body, { step: async (value: unknown) => { observed = value; throw new Error('observed'); } }, new AbortController().signal, executeLayoutJavaScript, state);
@@ -2294,7 +2372,7 @@ it('waits after input and records the value after ten clicks', async () => {
     await expect(secondRun).rejects.toThrow('next action');
     // ASSERT
     expect(waits).toEqual([800]);
-    expect(delayedWaits).toEqual([0, 0]);
+    expect(delayedWaits).toEqual([0]);
     expect(steps).toEqual(['Closing extraction panel']);
 
     const maximumWaits: number[] = [], maximumSteps: string[] = [];
@@ -2306,26 +2384,6 @@ it('waits after input and records the value after ten clicks', async () => {
     await expect(maximumRun).rejects.toThrow('close after recheck');
     expect(maximumWaits.filter(n => n > 0)).toEqual([]);
     expect(maximumSteps).toEqual(['Closing extraction panel']);
-});
-
-it('reads an uncertain digit with original-size single-character Tesseract', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'fullValue', digitIndex: 1, digitText: '1', digitRegion: { left: 100, top: 100, right: 111, bottom: 117 }, panel: { pairs: [{}, {}, {}, {}] }, window: { bounds: { left: 0, top: 0, right: 300, bottom: 300 } } };
-    const source = `if(workflowState.phase==='test')return {action:'wait',args:0,state:${JSON.stringify(state)}};\n` + body;
-    let request: any, waits = 0;
-    const operations = { wait: async () => { if (++waits > 1) throw new Error('digit accepted'); return { text: '' }; }, ocr: async (args: any) => { request = args; return { text: '0' }; } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('digit accepted');
-    expect(request).toMatchObject({ engine: 'tesseract', numeric: true, singleCharacter: true, region: { left: 96, top: 96, right: 115, bottom: 121 } });
 });
 
 it('parks the pointer away from the sortable skill headers', async () => {
@@ -2866,40 +2924,6 @@ it('fully detects the panel again when its saved anchor changes', async () => {
     expect(actions).toEqual(['full detection']);
 });
 
-it('recovers an unreadable digit using the full displayed value', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const prefix = `
-function gridMachine(){return {done:true,result:{mode:'extract',window:{left:0,top:0,right:1512,bottom:846},rectangle:{left:4,top:3,right:1070,bottom:640},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
-function rowMachine(){return {done:true,result:{top:182,bottom:539,rows:[{nameRegion:{left:80},position:{x:180,y:210}}]}};}
-function scrollMachine(){return {done:true,result:{atTop:true,atBottom:true,point:{x:530,y:340}}};}
-function readMachine(){return {done:true,result:[{name:'Aim',points:'100',position:{x:180,y:210}},{name:'Evade',points:'90',position:{x:180,y:264}}]};}
-function buttonMachine(){return {done:true,result:{available:true}};}
-function panelMachine(){return {done:true,result:{labelLines:[{text:'Select the amount of '+s.row.name+' skill you wish to extract',bounds:{left:760,top:400,right:1080,bottom:414}}],heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:907,y:540},value:{left:902,top:554,right:965,bottom:568},pairs:[{digit:{left:904,top:556,right:910,bottom:566}},{digit:{left:930,top:556,right:936,bottom:566}},{digit:{left:956,top:556,right:962,bottom:566}}]}};}
-function pageMachine(){throw new Error('Unexpected page advance');}
-`;
-    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    let fallbacks = 0, recorded: SkillScanRow | undefined;
-    let revision = 0;
-    const operations = {
-        rectangle: async () => ({ rectangle: { left: 700, top: 300, right: 1200, bottom: 700 } }),
-        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } }), wait: async () => null, step: async () => null, page: async () => null, sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }),
-        ocr: async (input: unknown) => { const a = input as { numeric?: boolean; region: { left: number; right: number; top: number } }; if (a.region.top < 130) return { text: '1/14' }; if (a.numeric) { if (a.region.right - a.region.left > 40) { fallbacks++; return { text: fallbacks % 4 === 1 ? '?' : '637' }; } throw new Error('Tesseract fallback could not read the value'); } return { lines: a.region.left === 0 ? [] : [{ text: 'Aim', bounds: { left: 1, top: 1, right: 2, bottom: 2 } }] }; },
-        click: async () => { revision++; return { ok: true }; }, record: async (row: unknown) => { recorded = row as SkillScanRow; throw new Error('recorded'); },
-    };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, {});
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('recorded');
-    expect(recorded?.maximum).toBe('637');
-    expect(fallbacks).toBeGreaterThan(0);
-});
-
 it('does not scroll if returning to page 1 does not change the page', async () => {
     // ============================================================================
     // ARRANGE
@@ -3335,7 +3359,7 @@ it('checks the maximum with one click after the initial batch', async () => {
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     const targets: Array<{ x: number; count: number }> = []; let valueReads = 0;
     let revision = 0;
-    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, click: async (args: any) => { revision++; targets.push({ x: args.point.x, count: args.clickCount || 1 }); return { ok: true }; }, ocr: async () => { valueReads++; return { text: '23' }; }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
+    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, click: async (args: any) => { if(args.clickCount===10) revision++; targets.push({ x: args.point.x, count: args.clickCount || 1 }); return { ok: true }; }, ocr: async (args: any) => { valueReads++; return { text: args.region.left < 930 ? '2' : '3' }; }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
     // ACT
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
@@ -3485,68 +3509,6 @@ it('waits for two matching digit counts after a transient mismatch', async () =>
     expect(steps.filter(v=>v.label==='Rechecking extraction controls')).toHaveLength(2);
 });
 
-it('checks individual digits when whole-value OCR cannot resolve a candidate', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const state = {phase:'valueTie', valueFirst:'10', valueSecond:'', clicks:10, window:{bounds:{left:0,top:0,right:500,bottom:500}}, panel:{pairs:[{digit:{left:100,top:100,right:108,bottom:112}},{digit:{left:120,top:100,right:128,bottom:112}}],close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220}}};
-    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const calls: any[] = [];
-    const ops = {ocr:async(args:any)=>{calls.push(args);return {text:['1/8','1','0'][calls.length-1]};},step:async()=>{throw new Error('value verified');},wait:async()=>null};
-    // ============================================================================
-    // ACT AND ASSERT
-    // ============================================================================
-    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('value verified');
-    expect(calls.slice(1)).toHaveLength(2);
-    expect(calls.slice(1).every(v=>v.numeric && v.engine==='tesseract' && v.singleCharacter)).toBe(true);
-});
-
-it('resolves a conflicting whole-value retry with independently verified digits', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const digits=[100,120,140].map(left=>({digit:{left,top:100,right:left+8,bottom:112}}));
-    const state={phase:'valueTie',valueFirst:'105',valueSecond:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{value:{left:90,top:90,right:160,bottom:120},pairs:digits,close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220}}};
-    const source=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
-    const calls:any[]=[];
-    const ops={ocr:async(args:any)=>{calls.push(args);return {text:['1,65','1','0','5'][calls.length-1]};},wait:async()=>null,step:async()=>{throw new Error('verified');}};
-    // ============================================================================
-    // ACT AND ASSERT
-    // ============================================================================
-    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('verified');
-    expect(calls.slice(1)).toHaveLength(3);
-    calls.length=0;
-    const shortState={...state,valueSecond:'10'};
-    const shortSource=`if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(shortState)}};\n`+GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
-    await expect(runSkillLayoutWorkflow(shortSource,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('verified');
-    expect(calls.slice(1)).toHaveLength(3);
-    const mismatch={...ops,ocr:async(args:any)=>({text:args.singleCharacter?'6':'1,65'}),sample:async()=>({rgb:'YWJj'}),step:async()=>{throw new Error('ambiguous close');}};
-    await expect(runSkillLayoutWorkflow(source,mismatch,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('ambiguous close');
-});
-
-it('retries an unreadable verification digit and requires agreement with a whole-value read', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const digit = {left:120,top:100,right:128,bottom:112};
-    const state = {phase:'verifyDigitNext',verifyDigitIndex:1,verifyDigits:'1',valueFirst:'14',valueSecond:'',valueThird:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{value:{left:90,top:90,right:160,bottom:120},close:{left:300,top:60,right:312,bottom:72},forbidden:{left:200,top:200,right:250,bottom:220},pairs:[{digit},{digit}]},row:{name:'Test'}};
-    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const calls:any[]=[];
-    const ops={ocr:async(args:any)=>{calls.push(args);if(calls.length===1)throw new Error('single digit could not be read');return {text:'4'};},wait:async()=>null,step:async()=>{throw new Error('verified');}};
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const run=runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(run).rejects.toThrow('verified');
-    expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({engine:'rapid-digit',numeric:true,scale:2});
-    const disagreementOps={ocr:async(args:any)=>{if(args.engine==='tesseract')throw new Error('single digit could not be read');return {text:'5'};},wait:async()=>null,sample:async()=>({rgb:'YWJj'}),step:async()=>{throw new Error('ambiguous close');}};
-    await expect(runSkillLayoutWorkflow(source,disagreementOps,new AbortController().signal,executeLayoutJavaScript,state)).rejects.toThrow('ambiguous close');
-});
-
 it('records inconsistent digit counts and stops before reading or clicking', async () => {
     // ============================================================================
     // ARRANGE
@@ -3577,7 +3539,7 @@ it('continues a partially completed click batch without repeating completed clic
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     const counts: number[] = []; let pauses = 0;
     let revision = 0;
-    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, waitForContinue: async () => { pauses++; return {}; }, click: async (args: any) => { revision++; counts.push(args.clickCount); return counts.length === 1 ? { ok: false, reason: 'pointer-moved', completed: 3 } : { ok: true }; }, ocr: async (args: any) => args.region.top < 200 ? { text: '1/14' } : args.numeric ? { text: '23' } : { lines: [{ text: 'Aim' }] }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
+    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, waitForContinue: async () => { pauses++; return {}; }, click: async (args: any) => { if(args.clickCount!==1) revision++; counts.push(args.clickCount); return counts.length === 1 ? { ok: false, reason: 'pointer-moved', completed: 3 } : { ok: true }; }, ocr: async (args: any) => args.region.top < 200 ? { text: '1/14' } : args.numeric ? { text: args.region.left < 930 ? '2' : '3' } : { lines: [{ text: 'Aim' }] }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
     // ACT
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
@@ -3612,7 +3574,7 @@ it('continues an obstructed click batch without repeating completed clicks', asy
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     const counts: number[] = []; let pauses = 0;
     let revision = 0;
-    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, waitForContinue: async () => { pauses++; return {}; }, click: async (args: any) => { revision++; counts.push(args.clickCount); return counts.length === 1 ? { ok: false, reason: 'obstructed', completed: 3 } : { ok: true }; }, ocr: async (args: any) => args.region.top < 200 ? { text: '1/14' } : args.numeric ? { text: '23' } : { lines: [{ text: 'Aim' }] }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
+    const operations = { sample: async (args: any) => ({ rgb: args.region && args.region.top === 554 ? String(revision) : 'anchor' }), components: async () => ({}), wait: async () => null, waitForContinue: async () => { pauses++; return {}; }, click: async (args: any) => { if(args.clickCount!==1) revision++; counts.push(args.clickCount); return counts.length === 1 ? { ok: false, reason: 'obstructed', completed: 3 } : { ok: true }; }, ocr: async (args: any) => args.region.top < 200 ? { text: '1/14' } : args.numeric ? { text: args.region.left < 930 ? '2' : '3' } : { lines: [{ text: 'Aim' }] }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
     // ACT
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
@@ -3621,29 +3583,13 @@ it('continues an obstructed click batch without repeating completed clicks', asy
     expect(pauses).toBe(1);
 });
 
-it('verifies a reported one before waiting for a value change', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const panel={pairs:[{digit:{left:10,top:10,right:15,bottom:20}},{digit:{left:25,top:10,right:30,bottom:20}}],value:{left:8,top:8,right:32,bottom:22},increment:{x:15,y:5},forbidden:{left:60,top:60,right:90,bottom:90}};
-    const state={phase:'value',digitText:'01',panel,clicks:10,window:{bounds:{left:0,top:0,right:100,bottom:100}},row:{name:'Aim'}};
-    const source = `if(workflowState.phase==='test')return {action:'wait',args:0,state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
-    const engines:string[]=[];
-    const ops={wait:async()=>null,ocr:async(args:any)=>{engines.push(args.engine);return {text:'12'};},step:async(label:any)=>{if(label==='Increasing extraction value')throw new Error('verified 12');}};
-    // ============================================================================
-    // ACT AND ASSERT
-    // ============================================================================
-    await expect(runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,{phase:'test'})).rejects.toThrow('verified 12');
-    expect(engines).toEqual(['tesseract','rapid']);
-});
-
 it('waits for the extraction value to leave one before recording it', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const state = { phase: 'fastValue', previousBatchValue:'6', stableBatchCount:1, panel: { pairs: [{}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10, currentLabel: 'Increasing extraction value' };
+    const state = { phase: 'value', digitText: '1', previousBatchValue:'6', stableBatchCount:1, panel: { pairs: [{digit:{left:15,top:12,right:22,bottom:18}}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10, currentLabel: 'Increasing extraction value' };
     const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const reads = ['1', '1', '6']; let index = 0, samples = 0; const waits: number[] = [];
+    const reads = ['6']; let index = 0, samples = 0; const waits: number[] = [];
     const ops = { ocr: async () => ({ text: reads[Math.min(index++, reads.length - 1)] }), wait: async (ms: unknown) => { waits.push(ms as number); }, step: async (arg: any) => { if (arg === 'Closing extraction panel') throw new Error('ready'); }, sample: async () => ({ rgb: ++samples === 1 ? 'initial' : 'changed' }) };
     // ============================================================================
     // ACT
@@ -3653,7 +3599,7 @@ it('waits for the extraction value to leave one before recording it', async () =
     // ASSERT
     // ============================================================================
     await expect(run).rejects.toThrow('ready');
-    expect(index).toBeGreaterThanOrEqual(2);
+    expect(index).toBeGreaterThanOrEqual(1);
     expect(waits).toContain(200);
 });
 
@@ -3661,10 +3607,10 @@ it('waits for the extraction digits to stop changing before recording', async ()
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const state = { phase: 'valueStableStart', previousBatchValue:'22', stableBatchCount:1, panel: { pairs: [{}, {}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
+    const state = { phase: 'valueStableStart', previousBatchValue:'22', stableBatchCount:1, panel: { pairs: [{digit:{left:12,top:12,right:16,bottom:18}},{digit:{left:20,top:12,right:24,bottom:18}}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
     const source = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     const pixels = ['a', 'b', 'b']; let samples = 0; let reads = 0;
-    const ops = { ocr: async () => ({ text: ++reads === 1 ? '22' : '26' }), wait: async () => null, sample: async () => ({ rgb: pixels[Math.min(samples++, 2)] }), step: async (arg: any) => { if (arg === 'Closing extraction panel') throw new Error('ready'); } };
+    const ops = { ocr: async () => ({ text: (++reads % 2 === 1) ? '2' : '2' }), wait: async () => null, sample: async () => ({ rgb: pixels[Math.min(samples++, 2)] }), step: async (arg: any) => { if (arg === 'Closing extraction panel') throw new Error('ready'); } };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -3674,7 +3620,7 @@ it('waits for the extraction digits to stop changing before recording', async ()
     // ============================================================================
     await expect(run).rejects.toThrow('ready');
     expect(samples).toBe(3);
-    expect(reads).toBe(1);
+    expect(reads).toBe(2);
 });
 
 it('polls the selected row visually with a fresh frame until the detail changes', async () => {
@@ -3742,7 +3688,7 @@ it('stops without recording if the extraction value remains at one', async () =>
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const state = { phase: 'fastValue', panel: { pairs: [{}], value: { left: 10, top: 10, right: 30, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
+    const state = { phase: 'value', digitText: '1', panel: { pairs: [{}], value: { left: 10, top: 10, right: 30, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
     const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     let recorded = false; const ops = { ocr: async () => ({ text: '1' }), wait: async () => null, sample: async () => ({ rgb: 'one' }), step: async () => null, record: async () => { recorded = true; } };
     // ============================================================================
@@ -4045,45 +3991,6 @@ it('uses a bounded label crop around an ambiguous recovery close control', async
 
 
 
-it('uses a double-size RapidOCR reading and Tesseract to resolve a 1 or 7 disagreement', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const state = { phase: 'value', digitText: '17', panel: { pairs: [{}, {}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: {left:40,top:10,right:50,bottom:20}, forbidden: {left:0,top:0,right:1,bottom:1} }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
-    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const calls: any[] = [];
-    const operations = { ocr: async (args: any) => { calls.push(args); return { text: args.engine === 'rapid' ? '11' : '17' }; }, wait: async () => null, step: async () => { throw new Error('verified'); } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const result = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(result).rejects.toThrow('verified');
-    expect(calls.map(c => [c.engine, c.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
-});
-
-it('uses the same padded capture for the initial extraction read and both verification reads', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const state = { phase: 'valueStableCapture', valueStableImage: 'stable', panel: { pairs: [{}, {}], value: { left: 2, top: 10, right: 30, bottom: 98 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
-    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const calls: any[] = [];
-    const operations = { sample: async () => ({ rgb: 'stable' }), ocr: async (args: any) => { calls.push(args); return { text: calls.length === 2 ? '' : '12' }; }, wait: async () => null, step: async () => { throw new Error('verified'); } };
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const result = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    await expect(result).rejects.toThrow('verified');
-    expect(calls.map(call => call.region)).toEqual(Array(3).fill({ left: 0, top: 6, right: 34, bottom: 100 }));
-    expect(calls.slice(1).map(call => [call.engine, call.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
-});
-
 it('verifies points containing 1 or 7 and rejects unresolved OCR disagreement', async () => {
     // ============================================================================
     // ARRANGE
@@ -4109,19 +4016,76 @@ it('captures an ambiguous extraction value instead of stopping the scan', async 
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const state = { phase: 'verifyDigitNext', verifyDigitIndex: 3, verifyDigits: '741', valueFirst: '441', valueSecond: '', valueThird: '4141', row: { name: 'Melee Damage Assessment', points: '3409' }, panel: { close:{left:60,top:10,right:70,bottom:20}, forbidden:{left:80,top:80,right:90,bottom:90}, pairs: [{}, {}, {}], value: { left: 10, top: 10, right: 40, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } };
-    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'digitValue', digitText: '44', valueCandidates: ['441', '4141', '741'], row: { name: 'Melee Damage Assessment', points: '3409' }, panel: { close:{left:60,top:10,right:70,bottom:20}, forbidden:{left:80,top:80,right:90,bottom:90}, pairs: [{}, {}, {}], value: { left: 10, top: 10, right: 40, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } };
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     let request: any, capturedState: any;
     // ============================================================================
     // ACT
     // ============================================================================
-    const run = runSkillLayoutWorkflow(source, { sample: async args => { request = args; return {rgb:'YWJj'}; }, step: async () => { throw new Error('captured'); } }, new AbortController().signal, executeLayoutJavaScript, state, () => {}, value => { capturedState = value; });
+    const run = runSkillLayoutWorkflow(source, { ocr: async () => ({text:''}), sample: async args => { request = args; return {rgb:'YWJj'}; }, step: async () => { throw new Error('captured'); } }, new AbortController().signal, executeLayoutJavaScript, {phase:'test'}, () => {}, value => { capturedState = value; });
     // ============================================================================
     // ASSERT
     // ============================================================================
     await expect(run).rejects.toThrow('captured');
     expect(request).toMatchObject({ region: { left: 6, top: 6, right: 44, bottom: 24 }, stride: 1 });
-    expect(capturedState.ambiguity).toMatchObject({ candidates: ['441', '', '4141', '741', ''], rgb: 'YWJj', width: 38, height: 18 });
+    expect(capturedState.ambiguity).toMatchObject({ candidates: ['441', '4141', '741', '', '', '', '44'], rgb: 'YWJj', width: 38, height: 18 });
+});
+
+it('reads each extraction digit directly without repeated whole-value OCR', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const digit = (left: number) => ({ digit: { left, top: 40, right: left + 8, bottom: 52 } });
+    const state = { phase: 'valueStableCompare', valueStableImage: 'pixels', digitIndex: 0, row: { name: 'Test' }, panel: { pairs: [digit(20), digit(50), digit(80)], value: { left: 18, top: 38, right: 90, bottom: 54 }, close: { left: 100, top: 10, right: 110, bottom: 20 }, forbidden: { left: 120, top: 70, right: 150, bottom: 90 } }, window: { bounds: { left: 0, top: 0, right: 200, bottom: 100 } }, clicks: 10, previousBatchValue: '441' };
+    const source = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const requests: any[] = [];
+    const ops = { sample: async () => ({ rgb: 'pixels' }), ocr: async (args: any) => { requests.push(args); return { text: ['4', '4', '1'][requests.length - 1] }; }, wait: async () => null, step: async (args: any) => { if (String(args.label || args).includes('Closing extraction')) throw new Error('closed'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('closed');
+    expect(requests).toHaveLength(3);
+    expect(requests.every(request => request.engine === 'skill-digit')).toBe(true);
+});
+
+it('captures an extraction value when digit geometry is missing', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'readDigit', digitIndex: 0, digitText: '', row: { name: 'Test' }, panel: { pairs: [{}], value: { left: 10, top: 10, right: 40, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let captured = false;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, { sample: async () => { captured = true; return { rgb: '' }; }, step: async () => { throw new Error('captured'); } }, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow();
+    expect(captured).toBe(true);
+});
+
+it('saves a conflicting maximum when changed pixels read as the previous number', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'value', digitText: '441', clicks: 10, previousBatchValue: '441', verifiedValueImage: 'old', valueStableImage: 'new', row: { name: 'Test' }, panel: { pairs: [{}, {}, {}], value: { left: 10, top: 10, right: 40, bottom: 20 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let sampled = false;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, { sample: async () => { sampled = true; throw new Error('capture attempted'); } }, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow();
+    expect(sampled).toBe(true);
 });
 
 it('records an ambiguous skill without contributing to the stop streak', async () => {
@@ -4142,37 +4106,4 @@ it('records an ambiguous skill without contributing to the stop streak', async (
     await expect(run).rejects.toThrow('recorded');
     expect(recorded).toMatchObject({ name: state.row.name, maximum: '', ambiguity });
     expect(nextState).toMatchObject({ phase: 'nextRow', nearCount: 0, cursor: 1 });
-});
-
-it('skips Tesseract when the double-size reading agrees and rejects three different values', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const state = { phase: 'value', digitText: '17', panel: { pairs: [{}, {}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
-    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const calls: string[] = [];
-    const run = (rapid: string, tie: string) => runSkillLayoutWorkflow(source, { ocr: async (args: any) => { calls.push(args.engine); return { text: args.engine === 'rapid' ? rapid : tie }; }, wait: async () => null, step: async () => { throw new Error('closing'); }, sample:async()=>({rgb:'YWJj'}) }, new AbortController().signal, executeLayoutJavaScript, state);
-    // ============================================================================
-    // ACT AND ASSERT
-    // ============================================================================
-    await expect(run('17', '')).rejects.toThrow('closing');
-    expect(calls).toEqual(['rapid']);
-    calls.length = 0;
-    await expect(run('11', '71')).rejects.toThrow('closing');
-    expect(calls).toEqual(['rapid', 'tesseract']);
-});
-
-it('accepts an extraction value with an OCR separator only when its digits agree', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const state = { phase: 'valueTie', valueFirst: '14', valueSecond: '', panel: { pairs: [{}, {}], value:{left:10,top:10,right:30,bottom:20}, close:{left:40,top:10,right:50,bottom:20}, forbidden:{left:80,top:80,right:90,bottom:90} }, window:{bounds:{left:0,top:0,right:100,bottom:100}}, row:{name:'Test'}, clicks: 10 };
-    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const run = (text: string) => runSkillLayoutWorkflow(source, { ocr: async () => ({ text }), wait: async () => { throw new Error('verified'); }, sample:async()=>({rgb:'YWJj'}), step:async()=>{throw new Error('ambiguous close');} }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
-    // ============================================================================
-    // ACT AND ASSERT
-    // ============================================================================
-    await expect(run('1,4')).rejects.toThrow('verified');
-    await expect(run('1,7')).rejects.toThrow('ambiguous close');
-    await expect(run('1,,4')).rejects.toThrow('ambiguous close');
 });

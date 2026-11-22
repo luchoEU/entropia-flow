@@ -1033,7 +1033,7 @@ func skillReferenceBordersMatch(img image.Image, window, ref, title skillRect) b
 		for y := max(window.Top+2, expected-tolerance); y <= min(window.Bottom-3, expected+tolerance); y++ {
 			matches := 0
 			for x := ref.Left; x < ref.Right; x++ {
-				if absPanel(gray(x, y-2)-gray(x, y+2)) > 15 {
+				if absPanel(gray(x, y-2)-gray(x, y+2)) > 6 {
 					matches++
 				}
 			}
@@ -1046,6 +1046,31 @@ func skillReferenceBordersMatch(img image.Image, window, ref, title skillRect) b
 	if !horizontal(ref.Top) || !horizontal(ref.Bottom-1) {
 		return false
 	}
+	leftMatches := false
+	for x := max(window.Left+2, ref.Left-tolerance); x <= min(window.Right-3, ref.Left+tolerance); x++ {
+		matchingQuarters, totalMatches := 0, 0
+		for quarter := 0; quarter < 4; quarter++ {
+			start := ref.Top + (ref.Bottom-ref.Top)*quarter/4
+			end := ref.Top + (ref.Bottom-ref.Top)*(quarter+1)/4
+			matches := 0
+			for y := start; y < end; y++ {
+				if absPanel(gray(x-2, y)-gray(x+2, y)) > 6 {
+					matches++
+				}
+			}
+			totalMatches += matches
+			if matches*10 >= (end-start)*6 {
+				matchingQuarters++
+			}
+		}
+		if matchingQuarters >= 3 && totalMatches*10 >= (ref.Bottom-ref.Top)*6 {
+			leftMatches = true
+			break
+		}
+	}
+	if !leftMatches {
+		return false
+	}
 	for x := max(window.Left+2, ref.Right-tolerance); x <= min(window.Right-3, ref.Right+tolerance); x++ {
 		matchingQuarters := 0
 		totalMatches := 0
@@ -1054,7 +1079,7 @@ func skillReferenceBordersMatch(img image.Image, window, ref, title skillRect) b
 			end := ref.Top + (ref.Bottom-ref.Top)*(quarter+1)/4
 			matches := 0
 			for y := start; y < end; y++ {
-				if absPanel(gray(x-2, y)-gray(x+2, y)) > 15 {
+				if absPanel(gray(x-2, y)-gray(x+2, y)) > 6 {
 					matches++
 				}
 			}
@@ -1327,7 +1352,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				case <-ctx.Done():
 				}
 			}()
-			if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract"))) {
+			if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "skill-digit" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || request.Engine == "skill-digit" && !request.Numeric)) {
 				skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
 				return
 			}
@@ -1336,6 +1361,8 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				var err error
 				if request.Scale == 2 {
 					value, err = recognizeSkillDoubleSize(ctx, img, request.Engine)
+				} else if request.Engine == "skill-digit" {
+					value, err = recognizeSkillDigit(ctx, img)
 				} else if request.SingleCharacter {
 					value, err = s.primitiveSingleCharacter(ctx, img)
 				} else if request.Engine == "tesseract" {
@@ -2290,7 +2317,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("full-window OCR is not allowed"))
 					return
 				}
-				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "rapid-digit" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" && request.Engine != "page-threshold" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || (request.Engine == "page" || request.Engine == "page-threshold") && (!request.Numeric || request.SingleCharacter))) {
+				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "rapid-digit" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" && request.Engine != "page-threshold" && request.Engine != "skill-digit" || request.Engine == "skill-digit" && !request.Numeric || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || (request.Engine == "page" || request.Engine == "page-threshold") && (!request.Numeric || request.SingleCharacter))) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
 					return
 				}
@@ -2309,6 +2336,8 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 						} else {
 							text, err = runSkillTesseract(ocrCtx, thresholdSkillPage(img), "7", true, false)
 						}
+					} else if request.Engine == "skill-digit" {
+						text, err = recognizeSkillDigit(ocrCtx, img)
 					} else if request.SingleCharacter {
 						text, err = s.primitiveSingleCharacter(ocrCtx, img)
 					} else if request.Engine == "tesseract" {

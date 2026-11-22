@@ -886,6 +886,30 @@ it('retains grid diagnostics after timing history rolls over and clears them on 
     } finally { (globalThis as any).Neutralino=previous; }
 });
 
+it('retains viewport observations for coverage analysis after timing history rolls over', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { scannerTimingRecorder } = await import('./skillScannerBackend');
+    const previous = (globalThis as any).Neutralino, writes: string[] = [];
+    (globalThis as any).Neutralino = { os: { getPath: async () => '/tmp' }, filesystem: { createDirectory: async () => {}, writeFile: async (_path: string, data: string) => { writes.push(data); } } };
+    try {
+        const record = scannerTimingRecorder(() => ({ page: 6, step: 'Reading visible rows' }));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        record({ action: 'ocr', startedAt: 'now', durationMs: 1, observation: { kind: 'scroll-overlap', lines: [{ text: 'Analysis' }] } });
+        for (let i = 0; i < 205; i++) record({ action: 'wait', startedAt: 'now', durationMs: 0 });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const result = JSON.parse(writes.at(-1)!);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.viewportObservations).toHaveLength(1);
+        expect(result.viewportObservations[0].observation.lines[0].text).toBe('Analysis');
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
 it('records grid header readings and decisions when detection fails', async () => {
     // ============================================================================
     // ARRANGE
