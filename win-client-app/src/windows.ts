@@ -16,6 +16,10 @@ import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayR
 
 const overlaySnapshotKey = 'overlay-session';
 const rememberedOverlayOperations = new SerializedOverlayCloses();
+const overlayStartupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function logOverlayLaunch(launch: string, stage: string, pid?: number): void {
+    try { void Neutralino.debug.log(`Overlay launch: ${JSON.stringify({ launch, pid, stage, time: Date.now() })}`).catch(() => {}); } catch { /* Diagnostics cannot block a window. */ }
+}
 
 const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids), overlays => { for (const overlay of overlays) sendMessageToRelay('register-overlay', overlay); });
 let _gcIntervalId: ReturnType<typeof setInterval>;
@@ -126,6 +130,13 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
     const clientSettings = savedSettings ?? await readClientSettings();
     const pending = initialData ?? (layoutId ? { layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 } : undefined);
     const launchId = pending ? reservedLaunchId ?? crypto.randomUUID() : undefined;
+    if (launchId) {
+        logOverlayLaunch(launchId, 'requested');
+        overlayStartupTimers.set(launchId, setTimeout(() => {
+            overlayStartupTimers.delete(launchId);
+            logOverlayLaunch(launchId, 'identification timed out');
+        }, 30000));
+    }
     if (pending && launchId) _pendingWindowData.add(launchId, pending);
     const eagerDefinition = !!(pending?.overlayId && pending.initialState?.definitionFixedTarget === '1' && launchId);
     if (eagerDefinition) usedLayouts.reserveMany([{ launchId: launchId!, layoutId: pending!.layoutId, overlayId: pending!.overlayId, initialState: pending!.initialState }]);
@@ -145,6 +156,7 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
         await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
             (url, windowOptions) => Neutralino.window.create(url, windowOptions), launchId ? `/streamView.html?launch=${encodeURIComponent(launchId)}` : undefined);
     } catch (error) {
+        if (launchId) { clearTimeout(overlayStartupTimers.get(launchId)); overlayStartupTimers.delete(launchId); }
         if (launchId) _pendingWindowData.discard(launchId);
         if (eagerDefinition && launchId && usedLayouts.cancelReservation(launchId) && pending?.overlayId && !usedLayouts.hasOverlay(pending.overlayId)) sendMessageToRelay('unregister-overlay', { overlayId: pending.overlayId });
         throw error;
@@ -225,6 +237,10 @@ function isInitializedOverlayLaunch(pid: unknown, launchId: unknown): boolean {
 }
 async function identifyWindow(pid: number, launchId?: string, directHint = false) {
     if (!Number.isSafeInteger(pid) || pid <= 0) return;
+    if (launchId && overlayStartupTimers.has(launchId)) {
+        clearTimeout(overlayStartupTimers.get(launchId)); overlayStartupTimers.delete(launchId);
+        logOverlayLaunch(launchId, 'identified', pid);
+    }
     if (launchId && _pendingWindowData.known(launchId)) {
         const initialize = async (initData: WindowData) => {
             const previousOverlay = usedLayouts.overlayAt(pid);

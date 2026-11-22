@@ -85,6 +85,9 @@ directChannel.onDefinitionChoiceRequest(token => {
     }).catch(() => {});
 });
 Neutralino.events.on('ready', () => {
+    const startup = (window as any).__overlayStartup;
+    startup?.enableLogging((message: string) => Neutralino.debug.log(message));
+    startup?.stage('client ready');
     try { void Neutralino.debug.log(`Overlay page startup: ${JSON.stringify({ windowId: windowDiagnosticId, origin: Math.round(performance.timeOrigin), marks: summarizePageStartup((window as any).__flowPageStartup, pageClientStarted, performance.now()) })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
     setOverlayDirectChannel(directChannel);
     void Neutralino.storage.getKeys().then(keys => clearExpiredSnapshots(keys, {
@@ -130,6 +133,7 @@ const initReceiver = new WindowInitializationPoll(
     () => Neutralino.storage.getData(initKey),
     () => Neutralino.storage.setData(initKey, null!),
     d => {
+        (window as any).__overlayStartup?.stage('initialization received');
         identificationFinished = true;
         cancelIdentifyFallback();
         console.log('Received init data:', d);

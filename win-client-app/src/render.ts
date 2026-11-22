@@ -911,6 +911,7 @@ async function renderNow(s: RenderRequest) {
     traceRender('template-render-start');
     definitionFirstContentTiming.mark(s.layoutId, 'template-start', Date.now());
     let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: MINIMIZED_OVERLAY_SIZE, height: MINIMIZED_OVERLAY_SIZE } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
+    if (size && s.layoutId === _layoutId && s.layoutId !== WAITING_LAYOUT_ID) (window as any).__overlayStartup?.complete();
     definitionFirstContentTiming.mark(s.layoutId, 'template-complete', Date.now());
     traceRender('template-render-complete');
     if (size && !s.minimized && s.layoutId === BACKGROUNDS_LAYOUT_ID) {
@@ -1123,6 +1124,7 @@ function streamChanged(payload: any, source?: 'direct' | 'storage') {
         return;
     }
     _availability.onStream(payload);
+    if (!_availability.waiting) (window as any).__overlayStartup?.stage('stream available');
     if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
         void renderWaiting();
         return;

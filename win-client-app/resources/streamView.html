@@ -2,6 +2,7 @@
 <html>
     <head>
         <script>try { window.__flowPageStartup = { head: performance.now() }; } catch (_) {}</script>
+        <script src="/overlayStartup.js"></script>
         <link rel="stylesheet" href="/css/streamView.css">
     </head>
     <body>
@@ -33,9 +34,9 @@
             </div>
         </div>
 
-        <script src="/js/neutralino.js"></script>
+        <script src="/js/neutralino.js" onload="window.__overlayStartup && window.__overlayStartup.stage('Neutralino script loaded')"></script>
         <script>try { window.__flowPageStartup.neutralino = performance.now(); } catch (_) {}</script>
-        <script src="/stream/clientStream.js"></script>
+        <script src="/stream/clientStream.js" onload="window.__overlayStartup && window.__overlayStartup.stage('stream script loaded')"></script>
         <script>try { window.__flowPageStartup.stream = performance.now(); } catch (_) {}</script>
         <script src="/js/streamView.js"></script>
     </body>
