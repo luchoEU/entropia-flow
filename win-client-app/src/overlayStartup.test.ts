@@ -1,7 +1,53 @@
 import { describe, expect, it } from 'bun:test';
-import { createOverlayStartup } from '../resources/overlayStartup.js';
+import { createOverlayStartup, closeStalledOverlay } from '../resources/overlayStartup.js';
 
 describe('overlay startup watchdog', () => {
+    it('reproduces a close request waiting forever on an unready client API', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let fallback = false;
+        const oldClose = () => { Promise.resolve(new Promise(() => {})).catch(() => { fallback = true; }); };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        oldClose();
+        await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(fallback).toBe(false);
+    });
+    it('uses the native close bridge even if the client API never settles', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let nativeCloses = 0;
+        const root = { webkit: { messageHandlers: { flowCloseStalledOverlay: { postMessage: () => nativeCloses++ } } }, Neutralino: { window: { close: () => new Promise(() => {}) } }, close: () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        closeStalledOverlay(root);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(nativeCloses).toBe(1);
+    });
+    it('attempts the window fallback without waiting for the client API', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let closed = 0;
+        const root = { close: () => closed++, Neutralino: { window: { close: () => new Promise(() => {}) } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        closeStalledOverlay(root);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(closed).toBe(1);
+    });
     it('reproduces the generic placeholder when no watchdog reports stalled startup', () => {
         // ============================================================================
         // ARRANGE

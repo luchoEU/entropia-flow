@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
+#include <unistd.h>
 
 NSRect FlowFitFrame(NSRect frame, NSArray<NSValue *> *screens) {
     if (!screens.count) return frame;
@@ -71,6 +72,12 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     if (!message.frameInfo.mainFrame) return;
     NSWindow *window = message.webView.window;
     if (!window) return;
+    if ([message.name isEqualToString:@"flowCloseStalledOverlay"]) {
+        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+        if (![bundle hasPrefix:@"com.entropia.flow.macdev.overlay."] || ![message.webView.URL.path isEqualToString:@"/streamView.html"] || ![message.body isEqual:@"close"]) return;
+        [window orderOut:nil];
+        _exit(0);
+    }
     if ([message.name isEqualToString:@"flowCaptureOverlay"]) {
         NSString *token = [message.body isKindOfClass:NSString.class] ? message.body : nil;
         NSUUID *uuid = token ? [[NSUUID alloc] initWithUUIDString:token] : nil;
@@ -138,6 +145,8 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowResizeFromTopLeft"];
     [configuration.userContentController removeScriptMessageHandlerForName:@"flowCaptureOverlay"];
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowCaptureOverlay"];
+    [configuration.userContentController removeScriptMessageHandlerForName:@"flowCloseStalledOverlay"];
+    [configuration.userContentController addScriptMessageHandler:handler name:@"flowCloseStalledOverlay"];
     return [self flow_initWithFrame:frame configuration:configuration];
 }
 @end

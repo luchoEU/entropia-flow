@@ -19,7 +19,13 @@
         }
         return { stage, complete };
     }
-    if (typeof module !== 'undefined' && module.exports) module.exports = { createOverlayStartup };
+    function closeStalledOverlay(target) {
+        const native = target.webkit && target.webkit.messageHandlers && target.webkit.messageHandlers.flowCloseStalledOverlay;
+        if (native) { try { native.postMessage('close'); return; } catch (_) {} }
+        try { target.close(); } catch (_) {}
+        try { if (target.Neutralino && target.Neutralino.window) Promise.resolve(target.Neutralino.window.close()).catch(function () {}); } catch (_) {}
+    }
+    if (typeof module !== 'undefined' && module.exports) module.exports = { createOverlayStartup, closeStalledOverlay };
     if (!root || !root.document) return;
     const pending = [];
     const launch = new URLSearchParams(root.location.search).get('launch') || 'unassigned';
@@ -39,7 +45,7 @@
                 panel.setAttribute('role', 'alert');
                 panel.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#e7f1f6;color:#16202a;padding:8px;overflow:auto;font:13px system-ui;box-sizing:border-box';
                 const message = root.document.createElement('div'); message.id = 'overlay-startup-message'; panel.appendChild(message);
-                const close = root.document.createElement('button'); close.textContent = 'Close'; close.onclick = () => { try { if (root.Neutralino && root.Neutralino.window) { Promise.resolve(root.Neutralino.window.close()).catch(() => root.close()); return; } } catch (_) {} root.close(); }; panel.appendChild(close);
+                const close = root.document.createElement('button'); close.textContent = 'Close'; close.onclick = () => closeStalledOverlay(root); panel.appendChild(close);
                 root.document.body.appendChild(panel);
             }
             root.document.getElementById('overlay-startup-message').textContent = 'Overlay startup is taking too long. Last completed: ' + stage + '.';

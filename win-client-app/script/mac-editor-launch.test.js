@@ -308,6 +308,62 @@ describe('Mac editor launcher', () => {
 
 
 describe.skipIf(process.platform !== 'darwin')('Mac native window supervisor', () => {
+    it('closes only a stalled overlay page through the native bridge', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-stalled-overlay-'));
+        const contents = path.join(root, 'Overlay.app', 'Contents');
+        const executable = path.join(contents, 'MacOS', 'test');
+        fs.mkdirSync(path.dirname(executable), { recursive: true });
+        fs.writeFileSync(path.join(contents, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.overlay.test</string><key>CFBundleExecutable</key><string>test</string></dict></plist>');
+        const source = path.join(root, 'test.m');
+        fs.writeFileSync(source, `#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+#import <objc/message.h>
+static BOOL wrongPath;
+@interface Frame : NSObject @end
+@implementation Frame
+-(BOOL)isMainFrame { return YES; }
+@end
+@interface Window : NSObject @end
+@implementation Window
+-(void)orderOut:(id)sender {}
+@end
+@interface View : NSObject @end
+@implementation View
+-(id)window { return [Window new]; }
+-(NSURL *)URL { return [NSURL URLWithString:wrongPath ? @"http://localhost/settings.html" : @"http://localhost/streamView.html"]; }
+@end
+@interface Message : NSObject @end
+@implementation Message
+-(id)frameInfo { return [Frame new]; }
+-(id)webView { return [View new]; }
+-(NSString *)name { return @"flowCloseStalledOverlay"; }
+-(id)body { return @"close"; }
+@end
+int main(int argc, char **argv) { @autoreleasepool {
+ wrongPath = argc > 1;
+ id handler = [NSClassFromString(@"FlowResizeModeHandler") new];
+ ((void (*)(id, SEL, id, id))objc_msgSend)(handler, @selector(userContentController:didReceiveScriptMessage:), nil, [Message new]);
+ return 23;
+} }
+`);
+        try {
+            const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', path.join(__dirname, 'mac-window.m'), source, '-o', executable], { encoding: 'utf8' });
+            expect(compile.status).toBe(0);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const overlay = spawnSync(executable, [], { timeout: 10000 });
+            const otherPage = spawnSync(executable, ['other'], { timeout: 10000 });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(overlay.status).toBe(0);
+            expect(otherPage.status).toBe(23);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 20000);
     it('reports a real WebKit snapshot failure when the page is unavailable', () => {
         // ============================================================================
         // ARRANGE
