@@ -1574,7 +1574,14 @@ class StreamDataBuilder {
     public async tick(now = Date.now(), actionTiming?: import('../../stream/itemActionTiming').ItemActionTiming): Promise<boolean> {
         if (this._activeRefresh) return false;
         const hasTemporalBuilders = this._temporalVariablesBuilders.length > 0;
-        const shouldRefreshTemporal = hasTemporalBuilders && (this._lastTemporalRefresh === -1 || now - this._lastTemporalRefresh >= 1000);
+        const activeLayouts = this.requestedSourceLayouts();
+        for (const id of this._activeOverlays) {
+            const overlay = this._overlayInstances[id];
+            if (overlay) activeLayouts.add(overlay.definitionId);
+        }
+        const usesClock = [...activeLayouts].some(id => /\bDate\b/.test(this._builderState.layouts?.[id]?.formulaJavaScript ?? ''));
+        const refreshInterval = usesClock ? 200 : 1000;
+        const shouldRefreshTemporal = hasTemporalBuilders && (this._lastTemporalRefresh === -1 || now - this._lastTemporalRefresh >= refreshInterval);
 
         if (!this._isDirty && !shouldRefreshTemporal) {
             return false;

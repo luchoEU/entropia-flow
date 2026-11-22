@@ -429,30 +429,16 @@ class GameLogHistory implements IGameLogHistory {
             return
         }
         const started = performance.now()
-        if (this.timingPendingSince === undefined) this.timingPendingSince = started
-        if (this.timeout) {
-            try { this.timing?.('log.debounce-reset', 0) } catch { /* Diagnostics are optional. */ }
-            clearTimeout(this.timeout)
-        }
-
         for (const line of lines)
             await this.processLine(line)
 
         this.record('log.process', started)
-        this.timeout = setTimeout(async () => { // use timeout to process all lines in websocket queue before sending to view
-            this.timeout = undefined
-            if (this.timingPendingSince !== undefined) this.record('log.debounce', this.timingPendingSince)
-            this.timingPendingSince = undefined
-            await this.notifyChanged()
-        }, 100)
+        this.scheduleChanged(started)
     }
 
     private scheduleChanged(started: number): void {
         if (this.timingPendingSince === undefined) this.timingPendingSince = started
-        if (this.timeout) {
-            try { this.timing?.('log.debounce-reset', 0) } catch { /* Optional diagnostics. */ }
-            clearTimeout(this.timeout)
-        }
+        if (this.timeout) return
         this.timeout = setTimeout(async () => {
             this.timeout = undefined
             if (this.timingPendingSince !== undefined) this.record('log.debounce', this.timingPendingSince)

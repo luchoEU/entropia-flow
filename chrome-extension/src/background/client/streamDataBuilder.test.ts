@@ -2988,6 +2988,28 @@ describe('stream data builder temporal refresh', () => {
         jest.useRealTimers()
     })
 
+    test('refreshes an active clock-based layout at the stream cadence', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { clock: { name: 'Clock', formulaJavaScript: 'return { elapsed: Date.now() };', htmlTemplate: '{{elapsed}}' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addTemporalBuilder({ getTemporalName: () => 'clockSource', getTemporalVariables: async () => [] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['clock'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await builder.tick(0)
+        const early = await builder.tick(199)
+        const next = await builder.tick(200)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([first, early, next]).toEqual([true, false, true])
+    })
+
     test('should refresh temporal stream data at least once per second when temporal builders exist', async () => {
         // ============================================================================
         // ARRANGE

@@ -21,6 +21,29 @@ describe('formula parser', () => {
         expect({ ...log, stats: { ...log.stats, lootStats: undefined }, raw: [], kills: [] }).toEqual({ ...emptyGameLogData(), ...expected })
     }
 
+    test('notifies during a continuous stream of log messages', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers()
+        const changed = jest.fn(async (_log: GameLogData) => {})
+        gameLogHistory.subscribeOnChanged(changed)
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await gameLogParser.onMessage('2025-01-21 07:27:10 [System] [] Vehicle took 64.6 points of damage')
+            await jest.advanceTimersByTimeAsync(75)
+            await gameLogParser.onMessage('2025-01-21 07:27:10 [System] [] Vehicle took 2 points of damage')
+            await jest.advanceTimersByTimeAsync(25)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(changed).toHaveBeenCalledTimes(1)
+            expect(changed.mock.calls[0][0].stats.vehicleDamage?.count).toBe(2)
+        } finally { jest.useRealTimers() }
+    })
+
     test('team', async () => await parseExpect(
 `2024-12-23 17:08:58 [Team] [] Xrated La Tina received Shrapnel (15611)
 2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED

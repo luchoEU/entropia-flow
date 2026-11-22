@@ -298,6 +298,10 @@ Provide a separate read-only tool that lets voice ask the editing model a questi
 
 On macOS, voice in layout and design-system windows must obtain microphone audio through a supported, secure runtime with the required application privacy declaration and user permission. Preserve independently addressable windows and existing client behavior. If microphone APIs are unavailable, permission is denied, or no microphone can be opened, show an actionable explanation instead of a JavaScript exception; release any session resources and allow retry. Validate the actual Mac client from an editor window, including the permission prompt, successful capture, stop and retry, and denial or unavailable-device behavior. Do not request microphone permission until the user starts voice.
 
+## Refresh timing
+
+Active layouts whose JavaScript reads the clock refresh at the 200 ms stream cadence when temporal data is available. Game-log changes are notified within a bounded batching interval even during continuous traffic. Calculations already in progress are not cancelled by a periodic tick.
+
 ## Acceptance
 
 - Existing extension layout management, editing, rendering, and agent behavior remain available.
