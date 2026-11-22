@@ -1,9 +1,14 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.2.1 | **Last modified:** 2026-11-22
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.3.0 | **Last modified:** 2026-11-22
 
 ## Scope
 
 This specification defines behavior common to both desktop clients. The [Windows specification](standalone-client.md) and [macOS specification](macos-development-client.md) define platform-specific support, implementation, and validation. Shared layout behavior is defined in the [stream layout specification](stream-layout.md). A requirement is a target contract, not evidence that it has been validated on both platforms.
+
+## Client launch
+
+- Allow one main client per shared storage location. If another main client is running, show a message and exit before starting another stream, relay, or storage writer. Overlay and auxiliary windows remain independent. Development and release clients with separate storage may run together.
+- Check for a running main process at startup and report failures to perform the check. Verify repeated launches, process exit and restart, and separate storage on macOS and Windows.
 
 ## Standalone operation
 

@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.4 | **Last modified:** 2026-11-20
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.5 | **Last modified:** 2026-11-22
 
 ## Purpose and scope
 
@@ -85,6 +85,7 @@ On macOS, Settings runs with the native close handling needed to avoid Neutralin
 - Large variable copy values in the bundled Definition use a compact transport representation and are restored in full when copied. The displayed value and the value copied for an ordinary variable remain accurate.
 - During standalone stream startup and replacement, defer overlay commands until the runtime exists and the stream has initialized. If initialization fails, report the failure and allow recovery without applying commands to an uninitialized stream. A restored overlay must not trigger a blocking main-window error dialog merely because it arrived before runtime construction.
 - Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
+- Creating or using a copy of a Layout Definition must not repeatedly interrupt the shared standalone stream or return other overlays to the startup state. Verify cloning, active overlays, and restart with a representative copied Definition; report a useful error if the stream cannot recover.
 
 ### Layout chooser roles
 

@@ -32,6 +32,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/miningMap.ts](win-client-app/src/miningMap.ts) | Miner map layout, tile navigation, and game-data selection |
 | [win-client-app/src/nativeSocketRecovery.ts](win-client-app/src/nativeSocketRecovery.ts) | Recovery of the main client's native API connection |
 | [win-client-app/src/nativeSocketRecovery.test.ts](win-client-app/src/nativeSocketRecovery.test.ts) | Native API disconnect and reconnect coverage |
+| [win-client-app/src/singleInstance.ts](win-client-app/src/singleInstance.ts) | Main client process detection at startup |
+| [win-client-app/src/singleInstance.test.ts](win-client-app/src/singleInstance.test.ts) | Main client process detection coverage |
 | [win-client-app/resources/overlayStartup.js](win-client-app/resources/overlayStartup.js) | Early overlay startup watchdog and progress reporting |
 | [win-client-app/src/overlayStartup.test.ts](win-client-app/src/overlayStartup.test.ts) | Overlay startup watchdog regression coverage |
 | [win-client-app/src/miningMap.test.ts](win-client-app/src/miningMap.test.ts) | Miner map tile and chooser coverage |

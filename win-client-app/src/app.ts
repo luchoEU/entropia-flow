@@ -12,6 +12,7 @@ import { prepareWindowsStorage } from './windowsStorageMigration';
 import { developmentClient } from './buildMode';
 import { clientDataPaths, prepareClientDataPaths } from './clientDataPaths';
 import { installNativeSocketRecovery } from './nativeSocketRecovery';
+import { otherMainClient } from './singleInstance';
 
 installNativeSocketRecovery(globalThis, NL_PORT, Socket.nativeDisconnected, Socket.nativeReconnected);
 Neutralino.init();
@@ -19,6 +20,11 @@ if (NL_OS === 'Darwin') Neutralino.events.on('ready', () => {
     void Neutralino.window.hide().catch(error => console.error('Could not hide the background window', error));
 });
 async function start(): Promise<void> {
+    if (await otherMainClient(NL_OS, Number(NL_PID), command => Neutralino.os.execCommand(command))) {
+        await Neutralino.os.showMessageBox('Entropia Flow', 'Entropia Flow is already running.');
+        await Neutralino.app.exit();
+        return;
+    }
     await prepareMacMenuStartup(gate => initMacMenu(true, Tray.canSignIn, gate), async () => {
         if (NL_OS === 'Windows' && !developmentClient) await prepareWindowsStorage(NL_PATH, await Neutralino.os.getPath('documents'), Number(NL_PID), await Neutralino.os.getPath('temp'), (path, data) => Neutralino.filesystem.writeFile(path, data), path => Neutralino.filesystem.remove(path), command => Neutralino.os.execCommand(command));
         else await prepareClientDataPaths(await clientDataPaths(), Neutralino.filesystem);
