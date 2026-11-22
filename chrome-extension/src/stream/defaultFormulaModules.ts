@@ -1,7 +1,7 @@
 import { SharedFormulaModule } from './data'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA, PREVIOUS_DEFAULT_INVENTORY_FORMULA, PREVIOUS_PRESENTATION_INVENTORY_FORMULA, PREVIOUS_MARKUP_INVENTORY_FORMULA } from './defaultInventoryFormula'
 import { DEFAULT_TRADER_INVENTORY_MODULE, LEGACY_TRADER_FORMULA_SOURCE, PREVIOUS_TRADER_FORMULA_SOURCE, PREVIOUS_TRADER_PRESENTATION_SOURCE } from './defaultTraderInventoryModule'
-import { DEFAULT_GAME_LOG_STATS_MODULE } from './defaultGameLogStatsModule'
+import { DEFAULT_GAME_LOG_STATS_MODULE, PREVIOUS_GAME_LOG_STATS_SOURCE } from './defaultGameLogStatsModule'
 import { DEFAULT_GAME_LOG_SUMMARY_MODULE } from './defaultGameLogSummaryModule'
 
 export const DEFAULT_INVENTORY_CHANGES_HELP = [
@@ -298,7 +298,9 @@ export function initialSharedModules(modules?: SharedFormulaModule[]): SharedFor
         'The JavaScript source defines the inventory comparison logic and reads markup settings from the inventorySettings dependency.',
         'The `inventoryUpdateComparisons(inventoryHistory, inventorySessionBoundary)` helper returns per-update hunting rows, auction entries, and an incomplete-history flag.'
     )
-    return modules.map(module => module.id === 'gameLogEvents' && module.source === PREVIOUS_GAME_LOG_EVENTS_MODULE.source
+    return modules.map(module => module.id === 'gameLogStats' && module.source === PREVIOUS_GAME_LOG_STATS_SOURCE
+        ? { ...module, source: DEFAULT_GAME_LOG_STATS_MODULE.source }
+        : module.id === 'gameLogEvents' && module.source === PREVIOUS_GAME_LOG_EVENTS_MODULE.source
         ? { ...module, source: DEFAULT_GAME_LOG_EVENTS_MODULE.source }
         : module.id === 'accountStatus' && (module.source === PREVIOUS_ACCOUNT_STATUS_MODULE.source || module.source === AVATAR_ACCOUNT_STATUS_MODULE.source)
         ? { ...module, source: DEFAULT_ACCOUNT_STATUS_MODULE.source }

@@ -132,7 +132,7 @@ interface SharedFormulaModule {
     lastModified?: number
     source: string
     help?: string
-    /** Retained for older saved modules; all modules are evaluated. */
+    /** Retained for older saved modules; disabled modules remain eligible for evaluation. */
     enabled?: boolean
     dependencies: string[]
 }

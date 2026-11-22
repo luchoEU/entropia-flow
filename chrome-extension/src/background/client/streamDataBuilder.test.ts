@@ -35,6 +35,53 @@ const huntingDependencies = [
     { id: 'gameLogStats', name: 'Game-log statistics', dependencies: [], source: 'var statistics = { damageInflicted: damageInflicted, targetDodgedAttack: targetDodgedAttack, targetEvadedAttack: targetEvadedAttack, lootStats: lootStats, killsStats: killsStats }; var statsSourceAvailable = true;' },
 ]
 
+test('evaluates active layout modules and their dependencies without unrelated modules', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    api.traderSourceMode = 'standalone'
+    api.loadStreamMock.mockResolvedValue({ layouts: { active: { name: 'Active', dependencies: ['result'], htmlTemplate: '{{result.value}}' }, other: { name: 'Other', dependencies: ['unused'], htmlTemplate: '{{unused.value}}' } }, modules: [
+        { id: 'base', name: 'Base', dependencies: [], source: 'var value = 4;' },
+        { id: 'result', name: 'Result', dependencies: ['base'], source: 'var value = base.value + 1;' },
+        { id: 'unused', name: 'Unused', dependencies: [], source: 'var value = 9;' },
+    ] } as any)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = await builder.getVariablesAndData(undefined, undefined, new Set(['active']))
+    const next = await builder.getVariablesAndData(undefined, undefined, new Set(['other']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first.renderData.commonData.result).toMatchObject({ value: 5 })
+    expect(first.renderData.commonData.base).toMatchObject({ value: 4 })
+    expect(first.renderData.commonData.unused).toBeUndefined()
+    expect(next.renderData.commonData.unused).toMatchObject({ value: 9 })
+    expect(next.renderData.commonData.result).toBeUndefined()
+})
+
+test('retains all modules for an unrecognized layout formula', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    api.traderSourceMode = 'standalone'
+    api.loadStreamMock.mockResolvedValue({ layouts: { active: { name: 'Custom', formulaJavaScript: 'return { x: 1 };', htmlTemplate: '{{x}}' } }, modules: [{ id: 'extra', name: 'Extra', dependencies: [], source: 'var value = 9;' }] } as any)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['active']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.renderData.commonData.extra).toMatchObject({ value: 9 })
+})
+
 test('publishes catalog inputs needed to update a catalog-consuming layout locally', async () => {
     // ============================================================================
     // ARRANGE
@@ -1918,6 +1965,48 @@ describe('stream data builder temporal refresh', () => {
         expect(publish).toHaveBeenCalledTimes(1)
         expect(publish.mock.calls[0][0].layoutData.demo.value).toBe(2)
         native.mockRestore()
+    })
+
+    test('publishes and catches up while game-log changes arrive during a calculation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', htmlTemplate: '{{value}}', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        let entered!: () => void, complete!: (value: any) => void
+        let signal: AbortSignal | undefined
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout')
+            .mockImplementationOnce(async (_code, _context, options) => { signal = options?.signal; entered(); return new Promise(resolve => { complete = resolve }) })
+            .mockResolvedValue([{ name: 'value', value: 2 }])
+        const source = { getName: () => 'gameLog', getVariables: async () => [], onChanged: undefined as undefined | (() => Promise<void>) }
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder(source)
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const first = builder.tick(0)
+            await started
+            await source.onChanged!()
+            builder.requestRefresh(false)
+            await source.onChanged!()
+            const aborted = signal?.aborted
+            complete([{ name: 'value', value: 1 }])
+            const published = await first
+            const caughtUp = await builder.tick(1)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(aborted).toBe(false)
+            expect([published, caughtUp]).toEqual([true, true])
+            expect(publish).toHaveBeenCalledTimes(2)
+            expect(publish.mock.calls[1][0].layoutData.demo.value).toBe(2)
+        } finally { native.mockRestore() }
     })
 
     test('does not cancel an active calculation merely because a temporal tick occurs', async () => {
@@ -3947,7 +4036,7 @@ describe('bundled layout parameters', () => {
 
 })
 
-test.each(['standalone', 'extension'])('reuses unchanged inventory calculations after Trader changes in %s mode', async mode => {
+test.each(['standalone', 'extension'])('updates Trader results after inventory or settings changes in %s mode', async mode => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -3989,7 +4078,8 @@ test.each(['standalone', 'extension'])('reuses unchanged inventory calculations 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(changedStages.filter(stage => stage === 'module.direct.cache.hit')).toHaveLength(1)
+        expect(changedStages.filter(stage => stage === 'module.direct.cache.hit')).toHaveLength(mode === 'standalone' ? 0 : 1)
+        if (mode === 'standalone') expect(changed.renderData.commonData.inventoryChanges).toBeUndefined()
         expect((changed.renderData.commonData.traderInventory as any).owned).toEqual([])
         expect((changed.renderData.layoutData['entropiaflow.trader-owned-items'].ownedView as any).count).toBe(0)
         expect(stages).not.toContain('module.direct.cache.hit')

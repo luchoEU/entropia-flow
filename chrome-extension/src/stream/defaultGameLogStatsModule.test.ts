@@ -76,3 +76,31 @@ it('uses the live grouping clock when an external snapshot becomes a checkpoint'
     expect((result.outputs.gameLogStats as any).statistics.killsStats).toEqual(history.getGameLog().stats.killsStats)
     expect(history.getGameLog().stats.killsStats?.count).toBe(1)
 })
+
+it('preserves vehicle-hit receipt times through journal restart and both statistics evaluators', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const values = new Map<string, any>()
+    const area: IStorageArea = { get: async key => values.get(key), set: async (key, value) => { values.set(key, JSON.parse(JSON.stringify(value))) }, remove: async key => { values.delete(key) }, clear: async () => {} }
+    let id = 0
+    const first = new GameLogHistory()
+    await first.attachJournal(new GameLogJournal(area, () => String(++id)), emptyGameLogData())
+    const lines = [{ serial: 1, time: 9000, receivedAt: 9200, channel: 'System', player: '', message: '', data: { stats: { vehicleDamage: 4 } } }, { serial: 2, time: 9000, receivedAt: 9700, channel: 'System', player: '', message: '', data: { stats: { vehicleDamage: 6 } } }]
+    await first.onLines(lines)
+    const restarted = new GameLogHistory()
+    await restarted.attachJournal(new GameLogJournal(area, () => String(++id)))
+    const source = restarted.getSourceSnapshot()!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const interpreted = evaluateSharedModules([DEFAULT_GAME_LOG_STATS_MODULE], { gameLogSource: source } as any)
+    const native = await evaluateSharedModulesAsync([DEFAULT_GAME_LOG_STATS_MODULE], { gameLogSource: source } as any)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(source.events.map((line: any) => line.receivedAt)).toEqual([9200, 9700])
+    expect((interpreted.outputs.gameLogStats as any).statistics.vehicleDamage.history).toEqual([{ time: 9000, receivedAt: 9700, value: 6 }, { time: 9000, receivedAt: 9200, value: 4 }])
+    expect(native).toEqual(interpreted)
+    expect(restarted.getGameLog().stats.vehicleDamage?.history).toEqual((native.outputs.gameLogStats as any).statistics.vehicleDamage.history)
+})

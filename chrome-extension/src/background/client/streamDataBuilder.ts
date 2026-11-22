@@ -20,6 +20,7 @@ import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSy
 import { isAuditedDirectLayout, isInventoryPreservingCustomLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
 import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, areDirectModulesAudited, evaluateSharedModulesAsync, legacyDerivedBindings, legacyOutputValue, SharedFormulaCache } from "./sharedFormulaModules";
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
+import receivedDamageLayout from '../../view/application/helpers/layout/received-damage.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
 import { usesCommonVariables } from '../../stream/data';
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY } from '../../stream/traderFavorites';
@@ -710,8 +711,9 @@ class StreamDataBuilder {
         return new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts, ...(this._includePreviewLayouts ? this._previewLayouts : []), ...(this._builderState.showingLayoutId ? [this._builderState.showingLayoutId] : [])])
     }
 
-    public requestRefresh() {
-        this._isDirty = true
+    public requestRefresh(cancelInProgress = true) {
+        if (cancelInProgress) this._isDirty = true
+        else { this._dirty = true; this._dirtyRevision++ }
     }
 
     public getSavedLayouts(): StreamSavedLayoutSet {
@@ -728,7 +730,7 @@ class StreamDataBuilder {
         builder.onChanged = async () => {
             const name = builder.getName()
             if (name === 'last' || name === 'inventory') this._inventoryCacheRevision++
-            this._isDirty = true
+            this.requestRefresh(name !== 'gameLog')
             const sources = this._variablesBuilders.filter(item => item.prepare && (item === builder || (name === 'last' && item.getName() === 'inventory')))
             if (sources.length) await Promise.all(sources.map(item => this.prepareBuilder(item)))
         }
@@ -965,7 +967,13 @@ class StreamDataBuilder {
         const catalogInput = catalogDemand && !Object.prototype.hasOwnProperty.call(commonData, 'streamSourceRecords') && !(this._builderState.modules ?? []).some(module => module.id === 'streamSourceRecords') ? { streamSourceRecords: { values: sourceInputs, metadata: streamVariableMetadata } as any } : {};
         const moduleInputs = { ...commonData, ...catalogInput, ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') && !(this._builderState.modules ?? []).some(module => module.id === 'overlayBackgroundType') ? { overlayBackgroundType: null } : {}) };
         const ownership = this._inventoryOwnership
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: () => inventorySnapshotCurrent() && (!ownership || this._inventoryOwnership === ownership && ownership.isSafe()), verifiedOwnedHistory: ownership?.isVerified ? () => inventorySnapshotCurrent() && this._inventoryOwnership === ownership && ownership.isVerified!() : false });
+        // Only narrow evaluation when every consumer is a known layout. Editors,
+        // catalogs, previews, and unrecognized formulas retain the full module set.
+        const requestedConsumers = requestedLayouts && [...requestedLayouts].map(id => layouts[id]);
+        const canNarrowModules = this.apiStorage.traderSourceMode === 'standalone' && !validatingId && !this._builderState.showingModuleId && !catalogDemand && !needsModuleManager && !this._includePreviewLayouts && this._overviewLayouts.size === 0 && !!requestedConsumers?.length && requestedConsumers.every(layout => !!layout && (isAuditedDirectLayout(layout.formulaJavaScript) || layout.formulaJavaScript === receivedDamageLayout.formulaJavaScript));
+        const requestedModuleIds = canNarrowModules ? new Set(requestedConsumers!.flatMap(layout => layout.dependencies ?? [])) : undefined;
+        if (requestedModuleIds && (this._builderState.modules ?? []).some(module => module.id === 'overlayAppearance')) requestedModuleIds.add('overlayAppearance');
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, requestedModuleIds, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: () => inventorySnapshotCurrent() && (!ownership || this._inventoryOwnership === ownership && ownership.isSafe()), verifiedOwnedHistory: ownership?.isVerified ? () => inventorySnapshotCurrent() && this._inventoryOwnership === ownership && ownership.isVerified!() : false });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors, __sharedModuleIds: Object.keys(moduleResults.outputs) });

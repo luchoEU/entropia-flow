@@ -589,7 +589,7 @@ describe('standalone stream runtime', () => {
         let publish!: (data: unknown) => Promise<void>;
         const publisher = {
             initialize: async () => {},
-            onGameLog: async () => true,
+            onGameLog: async (_message: string, receivedAt?: number) => { expect(receivedAt).toBe(1234); return true; },
             tick: async () => { await publish({ commonData: { total: 7 } }); return true; },
         };
         const api = { loadStream: async () => ({ layouts: {} }) } as any;

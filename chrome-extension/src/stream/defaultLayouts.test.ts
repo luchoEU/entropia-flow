@@ -90,6 +90,29 @@ describe('default stream layouts', () => {
             expect(empty).toMatchObject({ sinceHit: 'Unavailable', lastInterval: 'Unavailable', hitCount: 0 })
         } finally { jest.useRealTimers() }
     })
+    it('uses receipt times for hit timing and falls back for older hits', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers().setSystemTime(10000)
+        const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
+        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { gameLogStats: { statistics: { vehicleDamage: { history } } } }).map(v => [v.name, v.value]))
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const received = calculate([{ time: 9000, receivedAt: 9700, value: 4 }, { time: 9000, receivedAt: 9200, value: 6 }])
+            const mixed = calculate([{ time: 9000, receivedAt: 9700, value: 4 }, { time: 9000, value: 6 }])
+            const batched = calculate([{ time: 9000, receivedAt: 9700, value: 4 }, { time: 9000, receivedAt: 9700, value: 6 }])
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(received).toMatchObject({ sinceHit: '0.3 s', lastInterval: '0.5 s', dps: '0.0' })
+            expect(mixed).toMatchObject({ sinceHit: '0.3 s', lastInterval: '0.7 s' })
+            expect(batched).toMatchObject({ sinceHit: '0.3 s', lastInterval: '0.0 s' })
+        } finally { jest.useRealTimers() }
+    })
+
     it('shows the latest hit interval alongside the existing peak hit counter', () => {
         // ============================================================================
         // ARRANGE

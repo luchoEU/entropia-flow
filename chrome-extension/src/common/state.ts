@@ -122,6 +122,7 @@ function areEqualInventoryList(inv1: Inventory, inv2: Inventory) {
 interface TemporalValue {
     history: {
         time: number, // Date.getTime()
+        receivedAt?: number,
         value: number
     }[]
     total: number

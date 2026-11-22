@@ -94,6 +94,7 @@ interface GameLogGlobal {
 interface GameLogLine {
     serial: number
     time: number
+    receivedAt?: number
     channel: string
     player: string
     message: string

@@ -66,7 +66,7 @@ interface StreamPublisher {
     selectInventorySessionStart?(value: unknown): Promise<void>;
     flushCraftingGroups?(): Promise<void>;
     undoHunterSession?(owner: string): Promise<void>;
-    onGameLog(message: string): Promise<boolean | void>;
+    onGameLog(message: string, receivedAt?: number): Promise<boolean | void>;
 }
 
 interface StreamLibrary {
@@ -445,7 +445,7 @@ class StandaloneStreamRuntime {
             case 'log': {
                 const id = this.logTiming.received(receivedAt);
                 try {
-                    if (await this.publisher.onGameLog(decodeHTML(payload)) !== false) {
+                    if (await this.publisher.onGameLog(decodeHTML(payload), receivedAt) !== false) {
                         this.logTiming.processed(id);
                         await this.calculateLogEvents();
                     }

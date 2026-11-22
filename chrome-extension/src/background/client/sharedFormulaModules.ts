@@ -456,7 +456,7 @@ export function areDirectModulesAudited(modules: SharedFormulaModule[]): boolean
     return modules.every(module => (module.source === DEFAULT_INVENTORY_FORMULA && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings') || (module.dependencies.length === 0 && ( module.source === DEFAULT_TRADER_INVENTORY_MODULE.source || module.source === DEFAULT_ACCOUNT_STATUS_MODULE.source || module.source === DEFAULT_CURRENT_INVENTORY_MODULE.source || module.source === DEFAULT_INVENTORY_SETTINGS_MODULE.source || module.source === DEFAULT_GAME_LOG_EVENTS_MODULE.source || module.source === DEFAULT_GAME_LOG_STATS_MODULE.source || module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source || module.source === DEFAULT_LAYOUT_NAVIGATION_MODULE.source || module.source === DEFAULT_OVERLAY_APPEARANCE_MODULE.source || module.source === DEFAULT_LAYOUT_VERSIONS_MODULE.source || module.source === DEFAULT_HUNTER_ITEMS_MODULE.source || module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source || module.source === DEFAULT_CRAFTER_STATUS_MODULE.source)))
 }
 
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; verifiedOwnedHistory?: boolean | (() => boolean); inventoryOwnershipCurrent?: () => boolean; yieldBeforeDirect?: () => Promise<void>; yieldBeforeFingerprint?: () => Promise<void>; yieldBetweenModules?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; verifiedOwnedHistory?: boolean | (() => boolean); inventoryOwnershipCurrent?: () => boolean; yieldBeforeDirect?: () => Promise<void>; yieldBeforeFingerprint?: () => Promise<void>; yieldBetweenModules?: () => Promise<void>; requestedModuleIds?: ReadonlySet<string> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const measure = <T>(stage: string, operation: () => T): T => {
@@ -558,7 +558,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 }
                 const statsDefault = module.dependencies.length === 0 && module.source === DEFAULT_GAME_LOG_STATS_MODULE.source &&
                     context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
-                    !['Array', 'Object', 'JSON', 'statistics', 'statsSourceAvailable'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                    !['Array', 'Object', 'JSON', 'isFinite', 'statistics', 'statsSourceAvailable'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                 if (statsDefault && (trustedLog || validateLogSource(context.gameLogSource as object, 'module.game-log-stats.validate'))) {
                     try {
                         const started = performance.now()
@@ -913,6 +913,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
     }
     let sliceStarted = performance.now()
     for (const [index, module] of modules.entries()) {
+        if (options.requestedModuleIds && !options.requestedModuleIds.has(module.id)) continue
         if (options.directEvaluation && performance.now() - sliceStarted >= 16) {
             await (options.yieldBetweenModules ?? yieldToPendingEvents)()
             if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')

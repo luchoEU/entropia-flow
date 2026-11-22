@@ -33,7 +33,8 @@ for (var __i = 0; __i < __events.length; __i++) {
     if (__data.stats) Object.keys(__data.stats).forEach(function(key) {
         if (typeof statistics[key] === 'undefined') statistics[key] = { history: [], total: 0, count: 0 };
         statistics[key].count++; statistics[key].total += __data.stats[key];
-        __push(statistics[key].history, { time: __line.time, value: __data.stats[key] });
+        var __hit = { time: __line.time, value: __data.stats[key] }; if (key === 'vehicleDamage' && typeof __line.receivedAt === 'number' && isFinite(__line.receivedAt)) __hit.receivedAt = __line.receivedAt;
+        __push(statistics[key].history, __hit);
     });
 }
 ['attackMissesYou','criticalInflicted','criticalTaken','damageDeflected','damageInflicted','damageTaken','energyMatterResource','killsStats','lootStats','mineralResource','pickUp','playerWasKilled','reducedCritical','reducedPiercingDamage','selfHeal','targetDodgedAttack','targetEvadedAttack','targetJammedAttack','targetOutOfRange','universalAmmo','vehicleDamage','vehicleRepaired','youDodgedAttack','youEvadedAttack','youHealed','youMissed','youRepaired','youRevived','youWereHealed','youWereKilled'].forEach(function(key) { if (typeof statistics[key] === 'undefined') statistics[key] = { history: [], total: 0, count: 0 }; });`
@@ -69,7 +70,7 @@ export function* replayBundledGameLogStats(source: any) {
         if (data.stats) Object.keys(data.stats).forEach(key => {
             if (statistics[key] === undefined) statistics[key] = { history: [], total: 0, count: 0 }
             statistics[key].count++; statistics[key].total += data.stats[key]
-            push(statistics[key].history, { time: line.time, value: data.stats[key] })
+            push(statistics[key].history, { time: line.time, value: data.stats[key], ...(key === 'vehicleDamage' && Number.isFinite(line.receivedAt) ? { receivedAt: line.receivedAt } : {}) })
         })
         if ((index + 1) % 256 === 0) yield
     }
@@ -85,3 +86,9 @@ export function calculateBundledGameLogStats(source: any) {
     while (!result.done) result = replay.next()
     return result.value
 }
+
+/** Previous bundled source, upgraded only when it has not been edited. */
+export const PREVIOUS_GAME_LOG_STATS_SOURCE = DEFAULT_GAME_LOG_STATS_MODULE.source.replace(
+    "        var __hit = { time: __line.time, value: __data.stats[key] }; if (key === 'vehicleDamage' && typeof __line.receivedAt === 'number' && isFinite(__line.receivedAt)) __hit.receivedAt = __line.receivedAt;\n        __push(statistics[key].history, __hit);",
+    '        __push(statistics[key].history, { time: __line.time, value: __data.stats[key] });'
+)

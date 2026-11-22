@@ -300,7 +300,9 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 
 ## Refresh timing
 
-Active layouts whose JavaScript reads the clock refresh at the 200 ms stream cadence when temporal data is available. Game-log changes are notified within a bounded batching interval even during continuous traffic. Calculations already in progress are not cancelled by a periodic tick.
+Calculate only the modules and source data needed by active visible layouts and other subscribed consumers, including transitive dependencies and legacy references. Preserve independent overlay state, custom and dynamic dependencies, previews, background consumers, and correct updates when a layout becomes active; when dependencies cannot be determined safely, retain the required broader calculation.
+
+Active layouts whose JavaScript reads the clock refresh at the 200 ms stream cadence when temporal data is available. Game-log changes are notified within a bounded batching interval even during continuous traffic. Continuous game-log changes must not repeatedly cancel calculations and prevent publication: publish a consistent snapshot while retaining later changes for a subsequent refresh. Preserve cancellation for changes that invalidate a calculation and ensure later revisions are eventually published. Verify sustained log traffic with calculations slower than the arrival rate and measure receipt-to-render latency with representative client data. Calculations already in progress are not cancelled by a periodic tick.
 
 ## Acceptance
 

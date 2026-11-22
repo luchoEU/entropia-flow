@@ -122,13 +122,15 @@ class GameLogParser {
     private _serial: number = 1
     public onLines: ((lines: GameLogLine[]) => void | Promise<void>) | undefined
 
-    public async onMessage(msg: string): Promise<boolean> {
+    public async onMessage(msg: string, receivedAt = Date.now()): Promise<boolean> {
         const lines = msg.split('\n')
         const parsedLines: GameLogLine[] = []
         for (const line of lines) {
             const parsedLine = this.parseLine(line)
-            if (parsedLine)
+            if (parsedLine) {
+                if (parsedLine.data.stats?.vehicleDamage !== undefined && Number.isFinite(receivedAt)) parsedLine.receivedAt = receivedAt
                 parsedLines.push(parsedLine)
+            }
         }
         await this.onLines?.(parsedLines)
         return parsedLines.length > 0

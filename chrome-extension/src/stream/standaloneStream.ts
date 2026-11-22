@@ -397,11 +397,11 @@ class StandaloneStream {
         }
     }
 
-    async onGameLog(message: string): Promise<boolean> {
+    async onGameLog(message: string, receivedAt?: number): Promise<boolean> {
         const started = performance.now()
         try {
-            const processed = await this.parser.onMessage(message)
-            if (processed) this.builder.requestRefresh()
+            const processed = await this.parser.onMessage(message, receivedAt)
+            if (processed) this.builder.requestRefresh(false)
             return processed
         }
         finally { try { this.timing?.('log.parse', performance.now() - started) } catch { /* Diagnostics are optional. */ } }

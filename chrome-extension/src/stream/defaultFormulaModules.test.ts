@@ -1,8 +1,28 @@
+import { DEFAULT_GAME_LOG_STATS_MODULE, PREVIOUS_GAME_LOG_STATS_SOURCE } from './defaultGameLogStatsModule'
 import { initialSharedModules, initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from './defaultFormulaModules'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA, PREVIOUS_DEFAULT_INVENTORY_FORMULA, PREVIOUS_PRESENTATION_INVENTORY_FORMULA } from './defaultInventoryFormula'
 import { LEGACY_TRADER_FORMULA_SOURCE } from './defaultTraderInventoryModule'
 
 describe('default shared modules', () => {
+    it('upgrades only the unchanged previous game-log statistics source', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = { ...DEFAULT_GAME_LOG_STATS_MODULE, source: PREVIOUS_GAME_LOG_STATS_SOURCE }
+        const custom = { ...previous, source: PREVIOUS_GAME_LOG_STATS_SOURCE + '\n// customized' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const upgraded = initialSharedModules([previous])
+        const preserved = initialSharedModules([custom])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(upgraded[0].source).toBe(DEFAULT_GAME_LOG_STATS_MODULE.source)
+        expect(preserved[0].source).toBe(custom.source)
+        expect(initialSharedModules([])).toEqual([])
+    })
+
     it('initializes account status once while preserving custom modules and explicit deletion', () => {
         // ============================================================================
         // ARRANGE

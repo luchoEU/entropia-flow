@@ -44,6 +44,22 @@ describe('formula parser', () => {
         } finally { jest.useRealTimers() }
     })
 
+    test('records a common receipt time for vehicle hits in one message', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const lines = '2025-01-21 07:27:10 [System] [] Vehicle took 4 points of damage\n2025-01-21 07:27:10 [System] [] Vehicle took 6 points of damage'
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await (gameLogParser.onMessage as any)(lines, 123456)
+        const history = gameLogHistory.getGameLog().stats.vehicleDamage?.history
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(history?.map((hit: any) => hit.receivedAt)).toEqual([123456, 123456])
+    })
+
     test('team', async () => await parseExpect(
 `2024-12-23 17:08:58 [Team] [] Xrated La Tina received Shrapnel (15611)
 2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED
@@ -248,7 +264,7 @@ describe('formula parser', () => {
         {
             stats: {
                 youRepaired: { total: 89.5, count: 1, history: [{ time: gameTime('2025-01-21 07:27:12'), value: 89.5 }] },
-                vehicleDamage: { total: 64.6, count: 1, history: [{ time: gameTime('2025-01-21 07:27:10'), value: 64.6 }] },
+                vehicleDamage: { total: 64.6, count: 1, history: [expect.objectContaining({ time: gameTime('2025-01-21 07:27:10'), value: 64.6 })] },
                 vehicleRepaired: { total: 29.6, count: 1, history: [{ time: gameTime('2025-01-21 07:27:10'), value: 29.6 }] }
             }
         }

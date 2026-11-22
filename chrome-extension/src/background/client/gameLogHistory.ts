@@ -529,7 +529,7 @@ class GameLogHistory implements IGameLogHistory {
                     this.gameLog.stats[key] = emptyTemporalValue()
                 this.gameLog.stats[key].count++
                 this.gameLog.stats[key].total += value
-                _unshiftWithMax(this.gameLog.stats[key].history, { time: line.time, value })
+                _unshiftWithMax(this.gameLog.stats[key].history, { time: line.time, value, ...(key === 'vehicleDamage' && Number.isFinite(line.receivedAt) ? { receivedAt: line.receivedAt } : {}) })
             })
         }
 
