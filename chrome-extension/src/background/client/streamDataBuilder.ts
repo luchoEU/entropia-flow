@@ -39,6 +39,16 @@ function isBundledDefinitionFormula(source: string): boolean {
     return source.length === 9146 && (first >>> 0) === 3081247199 && (second >>> 0) === 2045657803;
 }
 
+function isDefinitionFamily(layouts: StreamSavedLayoutSet, id: string): boolean {
+    const seen = new Set<string>();
+    while (id && !seen.has(id)) {
+        if (id === 'entropiaflow.layout-definition') return true;
+        seen.add(id);
+        id = layouts[id]?.clonedFrom ?? '';
+    }
+    return false;
+}
+
 // Only the exact bundled template hides a collapsed section's detail fields.
 function isBundledDefinitionTemplate(source: string): boolean {
     let first = 2166136261, second = 0x9e3779b9;
@@ -821,7 +831,7 @@ class StreamDataBuilder {
                 const ids = Array.isArray(state.layoutSnapshotIds) ? state.layoutSnapshotIds : [state.layoutSnapshotIds]
                 for (const id of ids) if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(layouts, id)) { expanded.add(id); subscribed.add(id) }
                 const fixedDefinitionTarget = state.definitionFixedTarget === '1' || (typeof state.layoutSnapshotKey === 'string' && state.layoutSnapshotKey.startsWith('overlay:'));
-                if (definitionId === 'entropiaflow.layout-definition' && fixedDefinitionTarget && typeof state.layoutSnapshotIds === 'string' && subscribed.has(state.layoutSnapshotIds)) {
+                if (isDefinitionFamily(layouts, definitionId) && typeof layouts[definitionId]?.formulaJavaScript === 'string' && isBundledDefinitionFormula(layouts[definitionId].formulaJavaScript!) && fixedDefinitionTarget && typeof state.layoutSnapshotIds === 'string' && subscribed.has(state.layoutSnapshotIds)) {
                     const family = new Set([state.layoutSnapshotIds]);
                     let changed = true;
                     while (changed) {
@@ -1481,8 +1491,7 @@ class StreamDataBuilder {
                     }
                     if (sourceId && catalogConsumers.has(sourceId)) {
                         for (const key of Object.keys(state ?? {})) if (Object.prototype.hasOwnProperty.call(data, key)) Object.defineProperty(filtered, key, { value: data[key], enumerable: true, configurable: true, writable: true })
-                        if (sourceId === 'entropiaflow.layout-definition'
-                            && typeof sourceLayout?.formulaJavaScript === 'string'
+                        if (sourceId && isDefinitionFamily(this._builderState.layouts ?? {}, sourceId) && typeof sourceLayout?.formulaJavaScript === 'string'
                             && isBundledDefinitionFormula(sourceLayout.formulaJavaScript)
                             && sourceLayout.htmlTemplate?.includes('data-action-unit="{{#copyCompressed}}gzip{{/copyCompressed}}"')
                             && !/\blayoutSnapshots\b/.test(`${sourceLayout.htmlTemplate ?? ''} ${sourceLayout.cssTemplate ?? ''}`)
@@ -1517,7 +1526,7 @@ class StreamDataBuilder {
                                 delete filtered.layoutSnapshots;
                             }
                         }
-                        if (sourceId === 'entropiaflow.layout-definition' && Array.isArray(filtered.layoutCatalog)
+                        if (sourceId && isDefinitionFamily(this._builderState.layouts ?? {}, sourceId) && typeof sourceLayout?.formulaJavaScript === 'string' && isBundledDefinitionFormula(sourceLayout.formulaJavaScript) && Array.isArray(filtered.layoutCatalog)
                             && !Object.prototype.hasOwnProperty.call(state ?? {}, 'layoutCatalog')
                             && !Object.prototype.hasOwnProperty.call(commonData, '__definitionPreviewCatalog')
                             && !(usedLayoutVariables ?? []).some((key: string) => key === 'layoutCatalog' || key.startsWith('layoutCatalog.'))

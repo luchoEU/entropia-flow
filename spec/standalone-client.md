@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.5 | **Last modified:** 2026-11-22
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.6 | **Last modified:** 2026-11-22
 
 ## Purpose and scope
 
@@ -81,8 +81,8 @@ On macOS, Settings runs with the native close handling needed to avoid Neutralin
 - Publish the shared catalog used for Definition switch previews once per stream snapshot, while preserving each overlay's own state and any catalog data explicitly referenced by its template.
 - When several overlays await the same first stream snapshot, serialize that snapshot once and send each overlay its own subscription acknowledgement.
 - For a fixed-target Definition, prepare variable snapshots for the target's clone family so changing between family members can display their current variables immediately.
-- The bundled Definition's switch-preview snapshots carry the prepared variable rows and target identity without duplicating the target's full calculation inputs; layouts that inspect snapshot inputs retain the full snapshot contract.
-- Large variable copy values in the bundled Definition use a compact transport representation and are restored in full when copied. The displayed value and the value copied for an ordinary variable remain accurate.
+- The bundled Definition and unchanged copies carry prepared variable rows and target identity in switch previews without duplicating full calculation inputs. Layouts that inspect snapshot inputs retain the full snapshot contract.
+- Large variable copy values in the bundled Definition and unchanged copies use compact transport and are restored in full when copied. Ordinary displayed and copied values remain accurate.
 - During standalone stream startup and replacement, defer overlay commands until the runtime exists and the stream has initialized. If initialization fails, report the failure and allow recovery without applying commands to an uninitialized stream. A restored overlay must not trigger a blocking main-window error dialog merely because it arrived before runtime construction.
 - Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
 - Creating or using a copy of a Layout Definition must not repeatedly interrupt the shared standalone stream or return other overlays to the startup state. Verify cloning, active overlays, and restart with a representative copied Definition; report a useful error if the stream cannot recover.

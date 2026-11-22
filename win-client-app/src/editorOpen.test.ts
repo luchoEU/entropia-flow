@@ -303,6 +303,25 @@ describe('opening a layout overview from management', () => {
         expect(equivalent).not.toBe(layout.formulaJavaScript);
         expect(result?.targetId).toBe('b');
     });
+    it('projects an unchanged Definition copy and rejects an edited formula', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const id = 'definition-copy';
+        const catalog = [{ id, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+        const live = { __definitionId: id, layoutSnapshotIds: 'a' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const preview = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b' }, undefined, catalog, {});
+        const edited = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b' }, undefined, [{ ...catalog[0], formulaJavaScript: 'return {}' }, ...catalog.slice(1)], {});
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(preview?.targetId).toBe('b');
+        expect(edited).toBeUndefined();
+    });
     it('does not present the previous target variables as those of the newly selected target', () => {
         // ============================================================================
         // ARRANGE

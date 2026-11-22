@@ -44,18 +44,18 @@ function normalizeDefinitionSource(source: string): string {
     return source.replace(/\\u(?:2026|00a0|2514)/gi, escape => String.fromCharCode(parseInt(escape.slice(2), 16)));
 }
 
-/** Recalculate only the unchanged bundled Definition using its last published inputs. */
+/** Recalculate an unchanged Definition using its last published inputs. */
 function definitionSwitchPreview(layout: { htmlTemplate?: string; cssTemplate?: string }, data: Record<string, any>, updates: Record<string, unknown>, onSkip?: (reason: string) => void, sharedCatalog?: unknown, sharedSnapshots?: unknown, sharedCopies?: unknown): Record<string, any> | undefined {
     const builtin = definitionSystemLayout();
     const catalog = data.layoutCatalog ?? sharedCatalog;
     const sectionChange = ['definitionSection_variables', 'definitionSection_javascript', 'definitionSection_css', 'definitionSection_html'].some(key => Object.prototype.hasOwnProperty.call(updates, key));
     const target = updates.layoutSnapshotIds ?? (sectionChange ? data.layoutSnapshotIds : undefined);
     const skip = (reason: string): undefined => { onSkip?.(reason); return undefined; };
-    if (data.__definitionId !== DEFINITION_LAYOUT_ID) return skip('definition-id');
+    if (typeof data.__definitionId !== 'string') return skip('definition-id');
     const css = layout.cssTemplate ?? '';
     if (layout.htmlTemplate !== builtin.htmlTemplate || (css !== builtin.cssTemplate && !css.endsWith(`\n${builtin.cssTemplate}`))) return skip('template');
     if (!Array.isArray(catalog)) return skip('catalog');
-    if (!catalog.some(item => item.id === DEFINITION_LAYOUT_ID && typeof item.formulaJavaScript === 'string' && normalizeDefinitionSource(item.formulaJavaScript) === normalizeDefinitionSource(builtin.formulaJavaScript))) return skip('formula');
+    if (!catalog.some(item => item.id === data.__definitionId && typeof item.formulaJavaScript === 'string' && normalizeDefinitionSource(item.formulaJavaScript) === normalizeDefinitionSource(builtin.formulaJavaScript))) return skip('formula');
     if (typeof target !== 'string' || !catalog.some(item => item.id === target)) return skip('target');
     const usingShared = !Object.prototype.hasOwnProperty.call(data, 'layoutSnapshots') && !Object.prototype.hasOwnProperty.call(updates, 'layoutSnapshots') && sharedSnapshots !== undefined;
     const context: Record<string, any> = { ...data, ...updates, layoutCatalog: catalog, ...(usingShared ? { layoutSnapshots: sharedSnapshots } : {}) };
