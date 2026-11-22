@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { CrafterRecipeQueue, mergeCrafterBlueprintEdits, selectMissingCrafterRecipes, storeCrafterRecipe } from '../../chrome-extension/src/stream/crafterStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
+import { layoutSettingChange } from './layoutManagementActions';
 import { StreamDataBuilder } from '../../chrome-extension/src/background/client/streamDataBuilder';
 import { LEGACY_TRADER_FORMULA_SOURCE } from '../../chrome-extension/src/stream/defaultTraderInventoryModule';
 import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
@@ -1066,6 +1067,133 @@ describe('standalone stream storage', () => {
         expect(exported.resizeMode).toBe('reflow');
         expect(imported.resizeMode).toBe('reflow');
         await expect(storage.applyLayoutResult('editable-mode', { resizeMode: 'bad' } as any)).rejects.toThrow();
+    });
+    it('preserves stored line endings and history when an unchanged description is saved', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'dialog-line-endings', 'Editable', 'Author', 1);
+        const original = 'First line\r\nSecond line\r\n';
+        await storage.applyLayoutResult('dialog-line-endings', { description:original });
+        const before = await storage.loadStream();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.applyLayoutSettings('dialog-line-endings', { description:'First line\nSecond line\n' });
+        const after = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(after.layouts['dialog-line-endings']).toEqual(before.layouts['dialog-line-endings']);
+        expect(after.layoutEditing?.['dialog-line-endings']).toEqual(before.layoutEditing?.['dialog-line-endings']);
+    });
+    it('preserves absent settings when their displayed defaults are saved unchanged', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'dialog-defaults', 'Editable', 'Author', 1);
+        const original = await storage.loadStream();
+        delete original.layouts['dialog-defaults'].purpose;
+        delete original.layouts['dialog-defaults'].resizeMode;
+        await area.set(STORAGE_VIEW_STREAM, original);
+        const before = await storage.loadStream();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.applyLayoutSettings('dialog-defaults', { purpose:'normal' });
+        await storage.applyLayoutSettings('dialog-defaults', { resizeMode:'scale' });
+        const after = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(after.layouts['dialog-defaults']).toEqual(before.layouts['dialog-defaults']);
+        expect(after.layoutEditing?.['dialog-defaults']).toEqual(before.layoutEditing?.['dialog-defaults']);
+    });
+    it('preserves unchanged list settings and their history even for legacy values', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'dialog-legacy-lists', 'Editable', 'Author', 1);
+        await storage.applyLayoutResult('dialog-legacy-lists', { roles:['hunter', 'hunter', ' trader '], dependencies:['missingModule'] });
+        const before = await storage.loadStream();
+        const roles = before.layouts['dialog-legacy-lists'].roles!.join(', ');
+        const dependencies = before.layouts['dialog-legacy-lists'].dependencies!.join(', ');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const save = storage.applyLayoutSettings.bind(storage) as any;
+        const errors = [];
+        for (const [field, value] of [['roles', roles], ['dependencies', dependencies]]) {
+            try { await save('dialog-legacy-lists', layoutSettingChange(field, value), value); } catch (error) { errors.push(error); }
+        }
+        const after = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(errors).toEqual([]);
+        expect(after.layouts['dialog-legacy-lists']).toEqual(before.layouts['dialog-legacy-lists']);
+        expect(after.layoutEditing?.['dialog-legacy-lists']).toEqual(before.layoutEditing?.['dialog-legacy-lists']);
+    });
+    it('rejects missing dependency IDs without saving settings or undo history', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'dialog-dependencies', 'Editable', 'Author', 1);
+        await storage.saveModule('', { id:'dialogModule', name:'Dialog module', source:'var value = 1;', dependencies:[] });
+        const before = await storage.loadStream();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const invalid = await storage.applyLayoutSettings('dialog-dependencies', { dependencies:['dialogModule', 'missingModule'] }).catch(error => error);
+        const invalidName = await storage.applyLayoutSettings('dialog-dependencies', { name:'  ' }).catch(error => error);
+        const invalidAuthor = await storage.applyLayoutSettings('dialog-dependencies', { author:'Someone else' }).catch(error => error);
+        const unchanged = await storage.loadStream();
+        await storage.applyLayoutSettings('dialog-dependencies', { dependencies:['dialogModule'] });
+        const valid = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(invalid.message).toContain('missingModule');
+        expect(invalidName.message).toContain('Name cannot be empty');
+        expect(invalidAuthor.message).toContain('Invalid layout setting');
+        expect(unchanged.layouts['dialog-dependencies']).toEqual(before.layouts['dialog-dependencies']);
+        expect(unchanged.layoutEditing?.['dialog-dependencies']).toEqual(before.layoutEditing?.['dialog-dependencies']);
+        expect(valid.layouts['dialog-dependencies'].dependencies).toEqual(['dialogModule']);
+    });
+    it('persists dialog settings through the chat edit history and undoes them', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'dialog-info', 'Before', 'Original author', 1);
+        await storage.saveModule('', { id:'first', name:'First', source:'var a = 1;', dependencies:[] });
+        await storage.saveModule('', { id:'second', name:'Second', source:'var b = 1;', dependencies:[] });
+        const before = (await storage.loadStream()).layouts['dialog-info'];
+        const inputs: Array<[string, string]> = [['name', 'After'], ['description', 'Details'], ['purpose', 'chooser'], ['roles', 'hunter, miner'], ['dependencies', 'first, second'], ['resizeMode', 'reflow']];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const [field, value] of inputs) await storage.applyLayoutSettings('dialog-info', layoutSettingChange(field, value));
+        const updated = (await storage.loadStream()).layouts['dialog-info'];
+        for (const _input of inputs) await storage.undoLayout('dialog-info');
+        const restored = (await storage.loadStream()).layouts['dialog-info'];
+        const readonlyError = await storage.applyLayoutSettings('entropiaflow.hunt', layoutSettingChange('description', 'No')).catch(error => error);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(updated).toMatchObject({ name:'After', description:'Details', purpose:'chooser', roles:['hunter', 'miner'], dependencies:['first', 'second'], resizeMode:'reflow', author:'Original author' });
+        expect(restored).toMatchObject({ name:before.name, description:before.description, purpose:before.purpose, roles:before.roles, dependencies:before.dependencies, resizeMode:before.resizeMode, author:before.author });
+        expect(readonlyError.message).toContain('read-only');
     });
     it('applies and undoes editing-model changes to all layout information', async () => {
         // ARRANGE

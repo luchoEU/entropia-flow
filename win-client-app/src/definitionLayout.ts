@@ -41,10 +41,27 @@ rows = rows.filter(function(row) { return [row.source,row.name,row.value,row.des
 if (['source','name','value','description'].indexOf(sortKey) === -1) sortKey = 'name';
 rows.sort(function(a,b) { return String(a[sortKey]).localeCompare(String(b[sortKey])) * (ascending ? 1 : -1); });
 var columns = ['source','name','value','description'].map(function(key) { return { key:key, label:key.charAt(0).toUpperCase() + key.slice(1), nextAscending:sortKey === key && ascending ? '0' : '1' }; });
-var images = (target && Array.isArray(target.images) ? target.images : []).map(function(image) { return { name:image.name, value:image.value, description:image.description, valid:/^(?:data:image\/(?:png|jpeg|gif|webp|svg\+xml);|https?:\/\/)/i.test(image.value || '') }; });
+var images = (target && Array.isArray(target.images) ? target.images : []).map(function(image) {
+  var value = String(image.value || '').toLowerCase();
+  var valid = ['data:image/png;', 'data:image/jpeg;', 'data:image/gif;', 'data:image/webp;', 'data:image/svg+xml;', 'http://', 'https://'].some(function(prefix) { return value.indexOf(prefix) === 0; });
+  return { name:image.name, value:image.value, description:image.description, valid:valid };
+});
 var purpose = target && target.purpose || 'normal';
 var purposeOptions = [{ id:'normal', label:'Normal' }, { id:'chooser', label:'Layout Chooser' }, { id:'customization-chat', label:'Customization chat' }, { id:'layout-definition', label:'Layout Definition' }].map(function(option) { return { id:option.id, label:option.label, selected:option.id === purpose }; });
 var information = target ? { name:target.name, editable:!target.readonly, editingName:editing, nameDraft:nameDraft, description:target.description || 'Describe the goal, data to show, and appearance in chat or voice.', author:target.author || 'Not specified', lastModified:target.lastModified ? new Date(target.lastModified).toLocaleString() : 'Not specified', roles:list(target.roles), dependencies:list(target.dependencies), resizeMode:target.resizeMode === 'reflow' ? 'Reflow' : 'Scale', purpose:purpose, purposeOptions:purposeOptions } : {};
+var settingEditing = typeof definitionSettingEditing === 'string' ? definitionSettingEditing : '';
+var settingDraft = typeof definitionSettingDraft === 'string' ? definitionSettingDraft : '';
+function setting(key, label, value, options) {
+  var display = key === 'description' && !value ? 'Describe the goal, data to show, and appearance in chat or voice.' : (key === 'roles' || key === 'dependencies') && !value ? 'Not specified' : value;
+  if (options) { var option = options.filter(function(item) { return item.id === value; })[0]; if (option) display = option.label; }
+  return { key:key, label:label, value:value, encodedValue:JSON.stringify(value), display:display, multiline:key === 'description', editing:!target.readonly && settingEditing === key, draft:settingDraft, options:options, select:!!options };
+}
+information.settings = target ? [
+  setting('name','Name',target.name || ''), setting('description','Description',target.description || ''),
+  setting('purpose','Purpose',purpose,purposeOptions.map(function(x) { return {id:x.id,label:x.label,selected:x.id === (settingEditing === 'purpose' ? settingDraft : purpose)}; })),
+  setting('roles','Roles',(target.roles || []).join(', ')), setting('dependencies','Dependencies',(target.dependencies || []).join(', ')),
+  setting('resizeMode','Resize mode',target.resizeMode || 'scale', [{id:'scale',label:'Scale',selected:(settingEditing === 'resizeMode' ? settingDraft : (target.resizeMode || 'scale')) === 'scale'}, {id:'reflow',label:'Reflow',selected:(settingEditing === 'resizeMode' ? settingDraft : target.resizeMode) === 'reflow'}])
+] : [];
 var associated = snapshotKey.indexOf('overlay:') === 0 && snapshot === candidate && candidate.definitionId === targetId;
 var specEditing = typeof definitionSpecEditing !== 'undefined' && definitionSpecEditing === '1';
 var specification = target ? { text:target.layoutSpecification || '', hasText:!!target.layoutSpecification, editable:!target.readonly, editing:specEditing && !target.readonly, draft:specEditing ? (typeof definitionSpecDraft === 'string' ? definitionSpecDraft : (target.layoutSpecification || '')) : '' } : {};
@@ -73,7 +90,7 @@ return { sections:sections, fixedTarget:fixedTarget, showSelector:treeResult.sho
 
 const contentTemplate = `
 <section class="definition flow-panel flow-text">
-  <div class="definition-selector">{{^showSelector}}<span>Layout</span> <span>{{targetName}}</span>{{/showSelector}}{{#showSelector}}<label>Layout <select class="flow-select" aria-label="Layout" data-state-input="layoutSnapshotIds" data-state-clear="definitionEditing,definitionName,definitionSpecEditing,definitionSpecDraft{{^fixedTarget}},layoutSnapshotKey{{/fixedTarget}}"><option value="" {{^hasTarget}}selected{{/hasTarget}} disabled>Choose a layout</option>{{#targets}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>{{/targets}}</select></label>{{/showSelector}}</div>
+  <div class="definition-selector">{{^showSelector}}<span>Layout</span> <span>{{targetName}}</span>{{/showSelector}}{{#showSelector}}<label>Layout <select class="flow-select" aria-label="Layout" data-state-input="layoutSnapshotIds" data-state-clear="definitionEditing,definitionName,definitionSettingEditing,definitionSettingDraft,definitionSpecEditing,definitionSpecDraft{{^fixedTarget}},layoutSnapshotKey{{/fixedTarget}}"><option value="" {{^hasTarget}}selected{{/hasTarget}} disabled>Choose a layout</option>{{#targets}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>{{/targets}}</select></label>{{/showSelector}}</div>
   {{#status}}<div class="definition-status" role="status">{{status}}</div>{{/status}}
   {{#hasTarget}}
   {{#readonly}}<p>Read-only. Clone this layout to edit it.</p>{{/readonly}}
@@ -89,9 +106,12 @@ const contentTemplate = `
     <button type="button" class="definition-section-title" data-state-key="{{stateKey}}" data-state-value="{{next}}" aria-expanded="{{expanded}}">{{label}}</button>
     {{#expanded}}
       {{#information}}<dl>
-        <dt>Name</dt><dd>{{#editingName}}<input aria-label="Layout name" data-state-input="definitionName" data-focus-group="layoutName" data-enter-control="saveName" data-escape-control="cancelName" value="{{nameDraft}}"><button data-stream-action="layout-rename" data-action-name="{{targetId}}" data-action-value-state="definitionName" data-action-clear-state="definitionEditing" data-control-id="saveName" {{#busy}}disabled="disabled"{{/busy}} aria-label="Confirm layout name">✓</button><button data-state-key="definitionEditing" data-state-value="0" data-control-id="cancelName" {{#busy}}disabled="disabled"{{/busy}} aria-label="Cancel layout name">✕</button>{{/editingName}}{{^editingName}}{{name}}{{#editable}} <button data-state-key="definitionEditing" data-state-value="1" data-focus-group="layoutName" aria-label="Edit layout name">✎</button>{{/editable}}{{/editingName}}</dd>
-        <dt>Description</dt><dd>{{description}}</dd><dt>Author</dt><dd>{{author}}{{#editable}} <button data-stream-action="layout-author" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}} aria-label="Set author to my avatar">👤</button>{{/editable}}</dd>
-        <dt>Purpose</dt><dd>{{#editable}}<select aria-label="Layout purpose" data-stream-change-action="layout-purpose" data-action-name="{{targetId}}">{{#purposeOptions}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/purposeOptions}}</select>{{/editable}}{{^editable}}{{purpose}}{{/editable}}</dd><dt>Last modified</dt><dd>{{lastModified}}</dd><dt>Roles</dt><dd>{{roles}}</dd><dt>Dependencies</dt><dd>{{dependencies}}</dd><dt>Resize mode</dt><dd>{{resizeMode}}</dd>
+        {{#settings}}<dt>{{label}}</dt><dd class="definition-setting">
+          {{#editing}}<span class="definition-editor">{{^select}}{{#multiline}}<textarea data-focus-group="setting-{{key}}" data-enter-control="save-setting" data-enter-submit="true" data-escape-control="cancel-setting" aria-label="{{label}}" data-state-input="definitionSettingDraft" value="{{draft}}"></textarea>{{/multiline}}{{^multiline}}<input data-focus-group="setting-{{key}}" data-enter-control="save-setting" data-escape-control="cancel-setting" aria-label="{{label}}" data-state-input="definitionSettingDraft" value="{{draft}}">{{/multiline}}{{/select}}{{#select}}<select data-focus-group="setting-{{key}}" aria-label="{{label}}" data-state-input="definitionSettingDraft">{{#options}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/options}}</select>{{/select}}
+          <button data-focus-group="setting-{{key}}" data-control-id="save-setting" data-stream-action="layout-settings" data-action-name="{{targetId}}" data-action-unit="{{key}}" data-action-value-state="definitionSettingDraft" data-action-guard-state="definitionSettingEditing" data-action-clear-state="definitionSettingEditing,definitionSettingDraft" aria-label="Save {{label}}">✓</button><button data-focus-group="setting-{{key}}" data-control-id="cancel-setting" data-state-key="definitionSettingEditing" data-state-value="" data-state-clear="definitionSettingDraft" aria-label="Cancel {{label}}">✕</button></span>{{/editing}}
+          {{^editing}}{{display}}{{#editable}} <button class="definition-edit" data-focus-group="setting-{{key}}" data-state-key="definitionSettingEditing" data-state-value="{{key}}" data-state-extra-key="definitionSettingDraft" data-state-extra-format="json-string" data-state-extra-value="{{encodedValue}}" aria-label="Edit {{label}}">✎</button>{{/editable}}{{/editing}}
+        </dd>{{/settings}}
+        <dt>Author</dt><dd>{{author}}{{#editable}} <button data-stream-action="layout-author" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}} aria-label="Set author to my avatar">👤</button>{{/editable}}</dd><dt>Last modified</dt><dd>{{lastModified}}</dd>
       </dl>{{/information}}
       {{#specification}}
         {{#editing}}<textarea aria-label="Layout specification" data-state-input="definitionSpecDraft" data-focus-group="layoutSpecification">{{draft}}</textarea><button data-stream-action="layout-specification" data-action-name="{{targetId}}" data-action-value-state="definitionSpecDraft" data-action-clear-state="definitionSpecEditing,definitionSpecDraft" data-action-guard-state="definitionSpecEditing" {{#busy}}disabled="disabled"{{/busy}}>Save</button><button data-state-key="definitionSpecEditing" data-state-value="0" data-state-clear="definitionSpecDraft" {{#busy}}disabled="disabled"{{/busy}}>Cancel</button>{{/editing}}
@@ -119,11 +139,13 @@ const cssTemplate = `
 .definition-section-title { display:block; position:sticky; top:0; width:100%; text-align:left; padding:6px 0; color:inherit; background:var(--color-surface,#202d40); border:0; font:inherit; cursor:pointer; }
 .definition-section-title:focus-visible { outline:2px solid var(--color-accent,#a9cbff); outline-offset:2px; }
 .definition dl { display:grid; grid-template-columns:auto 1fr; gap:.4em 1em; }
+.definition-setting .definition-edit { opacity:0; } .definition-setting:hover .definition-edit, .definition-edit:focus-visible { opacity:1; }
 .definition dt { font-weight:bold; } .definition dd { margin:0; overflow-wrap:anywhere; }
 .definition table { width:100%; border-collapse:collapse; table-layout:fixed; }
 .definition th,.definition td { padding:4px; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
 .definition img { display:block; max-width:160px; max-height:100px; object-fit:contain; }
 .definition textarea { display:block; width:100%; min-height:14em; box-sizing:border-box; }
+.definition-editor textarea { min-height:4em; }
 .definition pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 .definition .token.comment { color:#9aabae; } .definition .token.keyword,.definition .token.tag,.definition .token.selector { color:#e795d0; }
 .definition .token.string,.definition .token.attr-value { color:#a9d78b; } .definition .token.function,.definition .token.property { color:#8fc8ef; } .definition .token.number { color:#e5b67f; }

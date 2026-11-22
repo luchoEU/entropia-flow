@@ -2,7 +2,7 @@
 const local = new Set([
     'overlay-instance-request', 'overlay-geometry-request', 'overlay-role-request', 'hunter-item-action-request', 'refined-markup-request',
     'voice-request', 'open-layout-manager', 'open-design-system', 'create-design-system-editor', 'create-layout-editor',
-    'edit-layout', 'open-layout-chat', 'open-layout-diff', 'assign-layout-author', 'set-layout-specification', 'rename-layout-from-overview', 'clone-layout-from-overview',
+    'edit-layout', 'open-layout-chat', 'open-layout-diff', 'assign-layout-author', 'set-layout-specification', 'set-layout-settings', 'set-layout-purpose', 'rename-layout-from-overview', 'clone-layout-from-overview',
     'focus-or-open-layout-overlay', 'delete-layout-from-overview', 'open-layout-overlay', 'overview-closed',
     'menu', 'identify', 'overlay-focused', 'layout-changed', 'layout-closed', 'retry-standalone-stream',
 ]);

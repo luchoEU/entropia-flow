@@ -583,6 +583,29 @@ class StandaloneStreamStorage {
 
     async applyLayoutResult(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean = () => true, message?: string, expected?: StreamSavedLayout): Promise<void> { return this.mutate(() => this.applyLayoutResultUnlocked(id, changes, current, message, expected), 'apply-layout'); }
 
+    async applyLayoutSettings(id: string, changes: Partial<StreamSavedLayout>, rawValue?: string): Promise<void> {
+        return this.mutate(async () => {
+            const keys = changes && typeof changes === 'object' && !Array.isArray(changes) ? Object.keys(changes) : [];
+            if (keys.length !== 1 || !['name', 'description', 'purpose', 'roles', 'dependencies', 'resizeMode'].includes(keys[0])) throw new Error('Invalid layout setting.');
+            const stream = await this.loadStream();
+            if (!stream.layouts[id] || stream.layouts[id].readonly) throw new Error('Layout is missing or read-only');
+            if (keys[0] === 'name' && (typeof changes.name !== 'string' || !changes.name.trim())) throw new Error('Name cannot be empty.');
+            if (keys[0] === 'description' && typeof changes.description !== 'string') throw new Error('Invalid description');
+            if (keys[0] === 'description' && (stream.layouts[id].description ?? '').replace(/\r\n?/g, '\n') === changes.description) return;
+            if (keys[0] === 'roles' && (!Array.isArray(changes.roles) || changes.roles.some(value => typeof value !== 'string'))) throw new Error('Invalid roles');
+            if (keys[0] === 'dependencies') {
+                if (!Array.isArray(changes.dependencies) || changes.dependencies.some(value => typeof value !== 'string')) throw new Error('Invalid dependencies');
+            }
+            if ((keys[0] === 'roles' || keys[0] === 'dependencies') && typeof rawValue === 'string' && (stream.layouts[id][keys[0]] ?? []).join(', ') === rawValue) return;
+            if (keys[0] === 'dependencies') {
+                const known = new Set((stream.modules ?? []).map(module => module.id));
+                const missing = changes.dependencies!.filter(id => !known.has(id));
+                if (missing.length) throw new Error(`Unknown shared module: ${missing.join(', ')}`);
+            }
+            await this.applyLayoutResultUnlocked(id, changes, () => true, keys[0] === 'name' ? 'Rename layout' : 'Update layout settings');
+        }, 'apply-layout-settings');
+    }
+
     private async applyLayoutResultUnlocked(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean, message?: string, expected?: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();
         const layout = stream.layouts[id];

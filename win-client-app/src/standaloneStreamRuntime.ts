@@ -475,6 +475,7 @@ class StandaloneStreamRuntime {
                 await this.publisher.refreshLayouts(); break;
             }
             case 'apply-layout-result': await this.api.applyLayoutResult(payload.id, payload.changes, undefined, Object.keys(payload.changes).includes('name') ? 'Rename layout' : 'Update layout settings'); await this.publisher.refreshLayouts(); break;
+            case 'apply-layout-settings': await this.api.applyLayoutSettings(payload.id, payload.changes, payload.rawValue); await this.publisher.refreshLayouts(); break;
             case 'undo-layout':
             case 'redo-layout':
                 try {

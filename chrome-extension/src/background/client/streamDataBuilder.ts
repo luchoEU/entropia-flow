@@ -36,7 +36,12 @@ function isBundledDefinitionFormula(source: string): boolean {
     source = source.replace(/\\u(?:2026|00a0|2514)/gi, escape => String.fromCharCode(parseInt(escape.slice(2), 16)));
     let first = 2166136261, second = 0x9e3779b9;
     for (let i = 0; i < source.length; i++) { first = Math.imul(first ^ source.charCodeAt(i), 16777619); second = Math.imul(second ^ source.charCodeAt(i), 2246822519); }
-    return source.length === 9146 && (first >>> 0) === 3081247199 && (second >>> 0) === 2045657803;
+    return (source.length === 9146 && (first >>> 0) === 3081247199 && (second >>> 0) === 2045657803) ||
+        (source.length === 10331 && (first >>> 0) === 2175200670 && (second >>> 0) === 949465414) ||
+        (source.length === 10684 && (first >>> 0) === 3277833496 && (second >>> 0) === 817587216) ||
+        (source.length === 10717 && (first >>> 0) === 1701940749 && (second >>> 0) === 4166563933) ||
+        (source.length === 10753 && (first >>> 0) === 1742494703 && (second >>> 0) === 848932075) ||
+        (source.length === 10931 && (first >>> 0) === 3464713889 && (second >>> 0) === 1110921097);
 }
 
 function isDefinitionFamily(layouts: StreamSavedLayoutSet, id: string): boolean {
@@ -53,7 +58,11 @@ function isDefinitionFamily(layouts: StreamSavedLayoutSet, id: string): boolean 
 function isBundledDefinitionTemplate(source: string): boolean {
     let first = 2166136261, second = 0x9e3779b9;
     for (let i = 0; i < source.length; i++) { first = Math.imul(first ^ source.charCodeAt(i), 16777619); second = Math.imul(second ^ source.charCodeAt(i), 2246822519); }
-    return source.length === 6219 && (first >>> 0) === 1451451863 && (second >>> 0) === 2373228327;
+    return (source.length === 6219 && (first >>> 0) === 1451451863 && (second >>> 0) === 2373228327) ||
+        (source.length === 6104 && (first >>> 0) === 1226320435 && (second >>> 0) === 1754681447) ||
+        (source.length === 6455 && (first >>> 0) === 1523456694 && (second >>> 0) === 3371774654) ||
+        (source.length === 6737 && (first >>> 0) === 2120843447 && (second >>> 0) === 3043501415) ||
+        (source.length === 6791 && (first >>> 0) === 897835753 && (second >>> 0) === 25962705);
 }
 
 /** Intern only repeated large copy payloads, leaving source snapshots untouched. */

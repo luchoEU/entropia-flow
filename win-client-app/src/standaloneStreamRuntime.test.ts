@@ -1423,6 +1423,29 @@ describe('standalone stream runtime', () => {
         expect(refreshes).toBe(before);
     });
 
+    it('routes dialog settings through validation and refreshes only after saving', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const saved: any[] = [];
+        let refreshes = 0;
+        const api = { loadStream: async () => ({ layouts: {} }), applyLayoutSettings: async (id: string, changes: any, rawValue: string) => { if (changes.dependencies?.includes('missing')) throw new Error('Unknown shared module: missing'); saved.push({ id, changes, rawValue }); } };
+        const publisher = { initialize: async () => {}, tick: async () => true, refreshLayouts: async () => { refreshes++; }, setUsedLayouts: () => {} };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+        await runtime.start();
+        const before = refreshes;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('apply-layout-settings', { id:'layout', changes:{ dependencies:['known'] }, rawValue:'known' });
+        await expect(runtime.command('apply-layout-settings', { id:'layout', changes:{ dependencies:['missing'] } })).rejects.toThrow('missing');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved).toEqual([{ id:'layout', changes:{ dependencies:['known'] }, rawValue:'known' }]);
+        expect(refreshes).toBe(before + 1);
+        await runtime.stop();
+    });
     it('assigns the verified avatar as author and rejects signed-out requests', async () => {
         // ============================================================================
         // ARRANGE

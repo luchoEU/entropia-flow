@@ -14,8 +14,12 @@ const groundingInstruction = 'Base factual claims on retrieved definitions. Dist
 // Runtime authoring contract: keep in sync with layoutSearch and layoutClick.
 const interactionReference = {
     id: 'overlay-interactions', name: 'Overlay inputs and local search', version: 'current application runtime',
-    description: 'State inputs, local filtering, inventory session start, and Crafter recipe queue',
+    description: 'Layout settings, state inputs, local filtering, inventory session start, and Crafter recipe queue',
     content: `A text input or textarea with data-state-input="key" sends its value to per-overlay state on input. Normal state updates can trigger layout recalculation and rendering; they do not themselves refresh inventory. Adding data-local-state="true" requests state persistence without a recalculation in standalone mode.
+
+To initialize an extra overlay-state string without losing whitespace, set data-state-extra-key to its key, data-state-extra-format="json-string", and data-state-extra-value to the JSON-encoded string. A malformed value is ignored.
+
+To update a layout's information, use data-stream-action="layout-settings" with data-action-name set to the target layout ID, data-action-unit set to name, description, purpose, roles, dependencies, or resizeMode, and data-action-value-state pointing to an overlay state input. Roles and dependencies are comma-separated IDs; dependencies must name available shared modules. Unknown dependencies are rejected without saving. Purpose is normal, chooser, customization-chat, or layout-definition; resizeMode is scale or reflow. Read-only layouts reject changes. The layout-author action assigns the signed-in avatar, and lastModified is application-managed. Successful edits share chat's persistence and undo history; failures report through streamActionError.
 
 To select an inventory snapshot as session start, render a button with data-stream-action="inventory-session-start" and data-action-value="{{timestamp}}", where timestamp is the numeric meta.date of a valid inventoryHistory snapshot. The action validates that snapshot, updates the shared baseline without clearing the game log, and reports failures through streamActionError. Do not offer it for log or invalid entries.
 

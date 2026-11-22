@@ -1,3 +1,4 @@
+import { layoutSettingChange } from './layoutManagementActions';
 import { MINING_RESOURCES_ID, MiningLootTracker } from './miningResources';
 import { MAP_LAYOUT_ID } from './miningMap';
 import { MiningObservationDelivery } from './miningObservationDelivery';
@@ -919,6 +920,19 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                             } catch (error) {
                                 await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Could not assign author.' }));
                             }
+                        })();
+                        break;
+                    }
+                    case 'set-layout-settings': {
+                        const { id, field, value, requestId } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof field !== 'string' || typeof value !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout editing is unavailable.');
+                                const changes = layoutSettingChange(field, value);
+                                if (!await standaloneStream.command('apply-layout-settings', { id, changes, rawValue:value })) throw new Error('Layout editing is unavailable.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Could not save layout setting.' })); }
                         })();
                         break;
                     }

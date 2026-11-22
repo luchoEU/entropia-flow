@@ -1,5 +1,34 @@
 import { bindLayoutClick, copyInventoryRows, restoreReplacementFocus, updateLayoutOverflow } from './layoutClick'
 
+it('decodes an extra JSON string without trimming whitespace and rejects malformed values', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    const button = document.createElement('button')
+    button.dataset.stateKey = 'editing'
+    button.dataset.stateValue = 'description'
+    button.dataset.stateExtraKey = 'draft'
+    button.dataset.stateExtraFormat = 'json-string'
+    button.dataset.stateExtraValue = JSON.stringify('\n  First line\nSecond line  \n')
+    root.appendChild(button)
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button.click()
+    button.dataset.stateExtraValue = '{broken'
+    button.click()
+    button.dataset.stateExtraValue = '42'
+    button.click()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ draft:'\n  First line\nSecond line  \n', editing:'description' }))
+})
+
 it('shows an overflow control only when its text does not fit', () => {
     // ============================================================================
     // ARRANGE

@@ -224,22 +224,385 @@ describe('Layout Definition', () => {
             dom.window.close();
         }
     });
-    it('shows an explicit purpose selector for an editable definition', () => {
+    it('keeps Information usable and previews supported images in the sandbox', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const input = { layoutCatalog: [{ id: 'a', name: 'A', readonly: false, purpose: 'chooser' }], layoutSnapshotIds: 'a', layoutSnapshots: {}, definitionSection_information: '1' };
+        const images = [
+            { name:'png', value:'data:image/png;base64,AA==' }, { name:'jpeg', value:'data:image/jpeg;base64,AA==' },
+            { name:'gif', value:'data:image/gif;base64,AA==' }, { name:'webp', value:'data:image/webp;base64,AA==' },
+            { name:'svg', value:'data:image/svg+xml;base64,AA==' }, { name:'url', value:'HTTPS://example.invalid/image.png' },
+            { name:'unsupported', value:'javascript:alert(1)' },
+        ];
+        const input = { layoutCatalog:[{ id:'a', name:'Image layout', images }], layoutSnapshotIds:'a', definitionSection_information:'1', definitionSection_images:'1' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const data = calculate(input);
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, data)).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(document.querySelector('[aria-label="Edit Name"]')).not.toBeNull();
+        expect([...document.querySelectorAll('img')].map(image => image.alt)).toEqual(['png', 'jpeg', 'gif', 'webp', 'svg', 'url']);
+        expect(document.body.textContent).toContain('Unavailable');
+    });
+    it('offers editing for each information field only on editable targets', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const draw = (readonly: boolean) => new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({ layoutCatalog: [{ id: 'a', name: 'A', readonly }], layoutSnapshotIds: 'a', definitionSection_information: '1' }))).window.document;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const editable = draw(false);
+        const locked = draw(true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([...editable.querySelectorAll('.definition-edit')].map(x => x.getAttribute('data-state-value'))).toEqual(['name', 'description', 'purpose', 'roles', 'dependencies', 'resizeMode']);
+        expect(locked.querySelector('.definition-edit')).toBeNull();
+        expect(editable.querySelector('[data-stream-action="layout-author"]')).not.toBeNull();
+        expect(locked.querySelector('[data-stream-action="layout-author"]')).toBeNull();
+    });
+    it('shows meaningful empty information while editing the stored values', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id:'a', name:'A', resizeMode:'reflow' }], layoutSnapshotIds:'a', definitionSection_information:'1' };
         // ============================================================================
         // ACT
         // ============================================================================
         const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
-        const select = document.querySelector<HTMLSelectElement>('[data-stream-change-action="layout-purpose"]');
+        const row = (label: string) => document.querySelector(`[aria-label="Edit ${label}"]`)?.parentElement;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(row('Description')?.textContent).toContain('Describe the goal');
+        expect(row('Roles')?.textContent).toContain('Not specified');
+        expect(row('Dependencies')?.textContent).toContain('Not specified');
+        expect(row('Resize mode')?.textContent).toContain('Reflow');
+        expect(JSON.parse(row('Description')!.querySelector('button')!.getAttribute('data-state-extra-value')!)).toBe('');
+    });
+    it('edits purpose through the shared settings action', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A', readonly: false, purpose: 'chooser' }], layoutSnapshotIds: 'a', layoutSnapshots: {}, definitionSection_information: '1', definitionSettingEditing: 'purpose', definitionSettingDraft: 'chooser' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        const select = document.querySelector<HTMLSelectElement>('select[aria-label="Purpose"]');
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(select?.value).toBe('chooser');
-        expect(select?.dataset.actionName).toBe('a');
+        expect(document.querySelector('[data-stream-action="layout-settings"]')?.getAttribute('data-action-unit')).toBe('purpose');
         expect(Array.from(select!.options).map(option => option.value)).toEqual(['normal', 'chooser', 'customization-chat', 'layout-definition']);
+    });
+    it('preserves multiline descriptions while editing', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const description = '\nFirst line\nSecond line\n';
+        const input = { layoutCatalog:[{ id:'a', name:'A', description }], layoutSnapshotIds:'a', definitionSection_information:'1', definitionSettingEditing:'description', definitionSettingDraft:description };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        const editor = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('[aria-label="Description"]');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(editor?.tagName).toBe('TEXTAREA');
+        expect(editor?.getAttribute('value')).toBe(description);
+    });
+    it('opens a multiline description without changing its draft', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const description = '  \nFirst & \"Second\"\nLast  \n  ';
+            const input = { layoutCatalog:[{ id:'a', name:'A', description }], layoutSnapshotIds:'a', definitionSection_information:'1' };
+            const events: string[] = [];
+            const draw = async (state: Record<string, unknown>) => (render as any)({ viewId:'description-open', data:calculate({ ...input, ...state }), layout }, (event: string) => events.push(event), 1);
+            await draw({});
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Edit Description"]')!.click();
+            const update = JSON.parse(events.find(event => event.startsWith('set-state:'))!.slice('set-state:'.length));
+            await draw(update);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(update.definitionSettingDraft).toBe(description);
+            expect(dom.window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]')?.value).toBe(description);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
+    });
+    it('moves keyboard focus between each setting pencil and its editor', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const input = { layoutCatalog: [{ id:'a', name:'A' }], layoutSnapshotIds:'a', definitionSection_information:'1' };
+            const draw = async (state: Record<string, unknown>) => (render as any)({ viewId:'definition-setting-focus', data:calculate({ ...input, ...state }), layout }, () => {}, 1);
+            await draw({});
+            const pencil = dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Edit Name"]')!;
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            pencil.click();
+            await draw({ definitionSettingEditing:'name', definitionSettingDraft:'A' });
+            const editorLabel = dom.window.document.activeElement?.getAttribute('aria-label');
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Cancel Name"]')!.focus();
+            await draw({});
+            const restoredName = dom.window.document.activeElement?.getAttribute('aria-label');
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Edit Purpose"]')!.click();
+            await draw({ definitionSettingEditing:'purpose', definitionSettingDraft:'normal' });
+            const purposeEditor = dom.window.document.activeElement?.getAttribute('aria-label');
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Cancel Purpose"]')!.focus();
+            await draw({});
+            const restoredPurpose = dom.window.document.activeElement?.getAttribute('aria-label');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(editorLabel).toBe('Name');
+            expect(restoredName).toBe('Edit Name');
+            expect(purposeEditor).toBe('Purpose');
+            expect(restoredPurpose).toBe('Edit Purpose');
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
+    });
+    it('saves a text edit with Enter and cancels it with Escape', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        const actions: any[] = [], dispatches: string[] = [];
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const data = calculate({ layoutCatalog: [{ id:'a', name:'A' }], layoutSnapshotIds:'a', definitionSection_information:'1', definitionSettingEditing:'name', definitionSettingDraft:'A' });
+            await (render as any)({ viewId:'definition-setting-keys', data, layout }, (event: string) => dispatches.push(event), 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, async (action: any) => { actions.push(action); });
+            const input = dom.window.document.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+            input.value = 'New name';
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const enter = new dom.window.KeyboardEvent('keydown', { key:'Enter', bubbles:true, cancelable:true });
+            input.dispatchEvent(enter);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const escape = new dom.window.KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true });
+            input.dispatchEvent(escape);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(enter.defaultPrevented).toBe(true);
+            expect(actions[0]).toEqual({ type:'layout-settings', name:'a', unit:'name', value:'New name' });
+            expect(escape.defaultPrevented).toBe(true);
+            expect(dispatches.some(event => event.includes('definitionSettingEditing'))).toBe(true);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
+    });
+    it('keeps Shift+Enter available for multiline descriptions and saves with Enter', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        const actions: any[] = [];
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const description = '\nFirst line\nSecond line\n';
+            const data = calculate({ layoutCatalog:[{ id:'a', name:'A', description }], layoutSnapshotIds:'a', definitionSection_information:'1', definitionSettingEditing:'description', definitionSettingDraft:description });
+            await (render as any)({ viewId:'description-multiline', data, layout }, () => {}, 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, async (action: any) => { actions.push(action); });
+            const editor = dom.window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]')!;
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const lineBreak = new dom.window.KeyboardEvent('keydown', { key:'Enter', shiftKey:true, bubbles:true, cancelable:true });
+            editor.dispatchEvent(lineBreak);
+            const save = new dom.window.KeyboardEvent('keydown', { key:'Enter', bubbles:true, cancelable:true });
+            editor.dispatchEvent(save);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(lineBreak.defaultPrevented).toBe(false);
+            expect(save.defaultPrevented).toBe(true);
+            expect(actions).toEqual([{ type:'layout-settings', name:'a', unit:'description', value:description }]);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
+    });
+    it('saves a multiline edit through the runtime and keeps a rejected dependency draft', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual:true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        let runtime: any;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const { StandaloneStreamStorage } = await import('./standaloneStreamStorage');
+            const { StandaloneStreamRuntime } = await import('./standaloneStreamRuntime');
+            const { createLayoutManagementActions, layoutSettingChange } = await import('./layoutManagementActions');
+            const records = new Map<string, unknown>();
+            const area = { get:async (key: string) => records.has(key) ? structuredClone(records.get(key)) : undefined, set:async (key: string, value: unknown) => { records.set(key, structuredClone(value)); }, remove:async (key: string) => { records.delete(key); }, clear:async () => { records.clear(); } };
+            const storage = new StandaloneStreamStorage(area as any);
+            await storage.loadStream();
+            await storage.cloneLayout('entropiaflow.hunt', 'editor-target', 'Target', 'Author', 1);
+            await storage.applyLayoutResult('editor-target', { description:'\r\nOriginal\r\n' });
+            const publisher = { initialize:async () => {}, tick:async () => true, refreshLayouts:async () => {}, setUsedLayouts:() => {} };
+            runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream:() => publisher } as any), storage, {} as any, async () => {});
+            await runtime.start();
+            let response = '';
+            const api: any = {
+                send:async (_type: string, payload: any) => {
+                    try { await runtime.command('apply-layout-settings', { id:payload.id, changes:layoutSettingChange(payload.field, payload.value), rawValue:payload.value }); response = JSON.stringify({ ok:true }); }
+                    catch (error) { response = JSON.stringify({ error:error instanceof Error ? error.message : String(error) }); }
+                },
+                read:async () => response, remove:async () => {}, sleep:async () => {}, uuid:() => crypto.randomUUID(),
+                loadLayout:async (id: string) => (await storage.loadStream()).layouts[id],
+                isActive:() => true, setBusy:() => {}, getState:() => undefined,
+            };
+            const actions = createLayoutManagementActions(api);
+            const events: string[] = [];
+            let finish!: () => void;
+            const action = async (value: any) => { try { await actions.execute(value); } finally { finish(); } };
+            const layout = definitionSystemLayout();
+            const draw = async (state: Record<string, unknown>) => {
+                const target = (await storage.loadStream()).layouts['editor-target'];
+                const data = calculate({ layoutCatalog:[{ id:'editor-target', ...target }], layoutSnapshotIds:'editor-target', definitionSection_information:'1', ...state });
+                await (render as any)({ viewId:'definition-end-to-end', data, layout }, (event: string) => events.push(event), 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, action);
+            };
+            await draw({});
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Edit Description"]')!.click();
+            const state = JSON.parse(events.find(event => event.startsWith('set-state:'))!.slice('set-state:'.length));
+            await draw(state);
+            const editor = dom.window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]')!;
+            const originalDraft = editor.value;
+            const beforeNoOp = await storage.loadStream();
+            const noOpSaved = new Promise<void>(resolve => { finish = resolve; });
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Save Description"]')!.click();
+            await noOpSaved;
+            const afterNoOp = await storage.loadStream();
+            const replacement = '\n  First & "second"\nLast  \n';
+            editor.value = replacement;
+            const saved = new Promise<void>(resolve => { finish = resolve; });
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Save Description"]')!.click();
+            await saved;
+            const afterSave = await storage.loadStream();
+            await draw({});
+            events.length = 0;
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Edit Dependencies"]')!.click();
+            const dependencyState = JSON.parse(events.find(event => event.startsWith('set-state:'))!.slice('set-state:'.length));
+            await draw(dependencyState);
+            dom.window.document.querySelector<HTMLInputElement>('input[aria-label="Dependencies"]')!.value = 'missingModule';
+            const rejected = new Promise<void>(resolve => { finish = resolve; });
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Save Dependencies"]')!.click();
+            await rejected;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const afterReject = await storage.loadStream();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(originalDraft).toBe('\nOriginal\n');
+            expect(afterNoOp.layouts['editor-target']).toEqual(beforeNoOp.layouts['editor-target']);
+            expect(afterNoOp.layoutEditing?.['editor-target']).toEqual(beforeNoOp.layoutEditing?.['editor-target']);
+            expect(afterSave.layouts['editor-target'].description).toBe(replacement);
+            expect(afterReject.layouts['editor-target']).toEqual(afterSave.layouts['editor-target']);
+            expect(afterReject.layoutEditing?.['editor-target']).toEqual(afterSave.layoutEditing?.['editor-target']);
+            expect(events.some(event => event.includes('Unknown shared module: missingModule'))).toBe(true);
+            expect(dom.window.document.querySelector<HTMLInputElement>('input[aria-label="Dependencies"]')?.value).toBe('missingModule');
+        } finally {
+            if (runtime) await runtime.stop();
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
+    });
+    it('sends the selected value and retains an edit when saving fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        const actions: any[] = [], dispatches: string[] = [];
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const data = calculate({ layoutCatalog: [{ id:'a', name:'A', purpose:'normal' }], layoutSnapshotIds:'a', definitionSection_information:'1', definitionSettingEditing:'purpose', definitionSettingDraft:'normal' });
+            await (render as any)({ viewId:'definition-setting-test', data, layout }, (event: string) => dispatches.push(event), 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, async (action: any) => { actions.push(action); throw new Error('Save failed'); });
+            const select = dom.window.document.querySelector<HTMLSelectElement>('select[aria-label="Purpose"]')!;
+            select.value = 'chooser';
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            dom.window.document.querySelector<HTMLButtonElement>('[data-stream-action="layout-settings"]')!.click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(actions).toEqual([{ type:'layout-settings', name:'a', unit:'purpose', value:'chooser' }]);
+            expect(dispatches.some(event => event.includes('Save failed'))).toBe(true);
+            expect(dispatches.some(event => event.startsWith('set-state:') && event.includes('definitionSettingEditing'))).toBe(false);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
     });
     it('lists targets and uses ordinary overlay state for selection', () => {
         // ============================================================================

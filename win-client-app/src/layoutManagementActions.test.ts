@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementApi } from './layoutManagementActions';
+import { createLayoutManagementActions, handlesLayoutManagementAction, layoutSettingChange, type LayoutManagementApi } from './layoutManagementActions';
 import { compactCopy } from '../../chrome-extension/src/stream/compactCopy';
 
 function fixture(readonly = false) {
@@ -64,6 +64,40 @@ describe('generic layout management actions', () => {
         expect(handlesLayoutManagementAction('layout-chat')).toBe(true);
         expect(calls).toContainEqual(['open-layout-chat', { id: 'original', requestId: 'id-1', originPid: 123 }]);
         await expect(actions.execute({ type: 'layout-chat', name: 'original' })).rejects.toThrow('Chat unavailable');
+    });
+    it('validates settings and parses list values', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const roles = 'hunter, miner, hunter, ';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const change = layoutSettingChange('roles', roles);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(change).toEqual({ roles: ['hunter', 'miner'] });
+        expect(() => layoutSettingChange('author', 'Someone')).toThrow();
+        expect(() => layoutSettingChange('name', '  ')).toThrow();
+        expect(() => layoutSettingChange('resizeMode', 'invalid')).toThrow();
+        expect(() => layoutSettingChange('purpose', 'invalid')).toThrow();
+    });
+    it('sends a settings edit and rejects read-only targets', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture();
+        const readonly = fixture(true);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await createLayoutManagementActions(api).execute({ type: 'layout-settings', name: 'original', unit: 'description', value: 'Updated' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toContainEqual(['set-layout-settings', { id: 'original', requestId: 'id-1', field: 'description', value: 'Updated' }]);
+        await expect(createLayoutManagementActions(readonly.api).execute({ type: 'layout-settings', name: 'original', unit: 'description', value: 'Updated' })).rejects.toThrow('read-only');
     });
     it('dispatches the role switch before busy state while guarding the action', async () => {
         // ============================================================================

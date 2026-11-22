@@ -143,7 +143,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             const pendingUnit = options?.unitState ? pendingLayoutValue(streamElement!, options.unitState) : undefined;
             if (typeof pendingUnit === 'string') action.unit = pendingUnit;
             const report = (value: string) => dispatchOnClick('set-input:' + JSON.stringify({ key: 'streamActionError', value }));
-            const input = options?.valueState ? Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === options.valueState) : undefined;
+            const input = options?.valueState ? Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[data-state-input], textarea[data-state-input], select[data-state-input]')).find(element => element.dataset.stateInput === options.valueState) : undefined;
             if (options?.valueState && action.value === undefined) action.value = input?.value ?? String(single.data[options.valueState] ?? '');
             const run = action.type === 'refined-markup'
                 ? saveMarkup ? () => saveMarkup(action.name, action.value ?? '', action.unit ?? '') : undefined
@@ -182,12 +182,12 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 if (options?.guardState && layoutStateRevision(streamElement!, options.guardState) !== guardRevision) return;
                 if (options?.guardState && options.unitState && layoutStateRevision(streamElement!, options.unitState) !== unitRevision) return;
                 if (options?.guardState && options.valueState) {
-                    const field = Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === options.valueState);
+                    const field = Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[data-state-input], textarea[data-state-input], select[data-state-input]')).find(element => element.dataset.stateInput === options.valueState);
                     if (!field || field.value !== action.value) return;
                 }
                 const updates: Record<string, string | null> = { streamActionError: '' };
                 for (const key of options?.clearState?.split(',').map(part => part.trim()).filter(Boolean) ?? []) {
-                    const current = key === options?.valueState ? Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === key) : undefined;
+                    const current = key === options?.valueState ? Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[data-state-input], textarea[data-state-input], select[data-state-input]')).find(element => element.dataset.stateInput === key) : undefined;
                     if (key === options?.valueState && (!current || current.value !== action.value)) continue;
                     updates[key] = null;
                 }

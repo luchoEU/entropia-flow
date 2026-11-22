@@ -201,6 +201,15 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         } else if (clickable.dataset.streamAction && action) {
             invoke(clickable, clickable.dataset.streamAction)
         } else if (clickable.dataset.stateKey) {
+            let extraValue = clickable.dataset.stateExtraValue ?? ''
+            if (clickable.dataset.stateExtraFormat === 'json-string') {
+                try {
+                    const decoded: unknown = JSON.parse(extraValue)
+                    if (typeof decoded !== 'string') return
+                    extraValue = decoded
+                } catch { return }
+            }
+            if (clickable.dataset.focusGroup) clickable.focus()
             const key = clickable.dataset.stateKey
             const value = clickable.dataset.stateValue ?? ''
             const owned = clickable.closest<HTMLElement>('.trader-owned')
@@ -215,7 +224,7 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
             for (const name of clear) remember(root, name, null)
             remember(root, key, value)
             const extraKey = clickable.dataset.stateExtraKey
-            const extra = extraKey && /^[A-Za-z_$][\w$]*$/.test(extraKey) ? { [extraKey]: clickable.dataset.stateExtraValue ?? '' } : {}
+            const extra = extraKey && /^[A-Za-z_$][\w$]*$/.test(extraKey) ? { [extraKey]: extraValue } : {}
             if (extraKey && Object.keys(extra).length) remember(root, extraKey, extra[extraKey])
             const updates = { ...Object.fromEntries(clear.map(name => [name, null])), ...extra, [key]: value }
             if (editorClick && timing && root.ownerDocument.documentElement.dataset.clientTimingMode === 'standalone') dispatch('set-editor-state:' + JSON.stringify({ updates, timing }))

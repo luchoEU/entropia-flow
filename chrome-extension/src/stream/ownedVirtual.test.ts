@@ -141,7 +141,8 @@ test('moves keyboard focus to the next virtual window', () => {
     scroller.getBoundingClientRect = () => ({ top: 0 } as DOMRect); body.getBoundingClientRect = () => ({ top: -scroller.scrollTop } as DOMRect)
     const callbacks: FrameRequestCallback[] = []; const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(fn => { callbacks.push(fn); return callbacks.length })
     const cleanup = setupOwnedVirtual(root, 'keyboard-window', single); callbacks.shift()!(0)
-    const rows = body.querySelectorAll<HTMLElement>('[data-owned-virtual-key]'), last = rows[rows.length - 1], button = last.querySelectorAll<HTMLButtonElement>('button')[1]; button.focus()
+    const rows = body.querySelectorAll<HTMLElement>('[data-owned-virtual-key]'), last = rows[rows.length - 1]
+    const buttons = last.querySelectorAll<HTMLButtonElement>('button'), button = buttons[buttons.length - 1]; button.focus()
     // ============================================================================
     // ACT
     // ============================================================================

@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 10.0.0 | **Last modified:** 2026-11-19
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 11.0.0 | **Last modified:** 2026-11-22
 
 ## Purpose
 
@@ -35,6 +35,14 @@ A definition has an internal identifier that is not presented to users. Its save
 | Role favorites | per-role flags, optional | Favorite status for the definition in each role. |
 
 An overlay has an internal identifier, a definition reference, independent current state, position, size, and background choice. Identifiers are not user-facing. Window restoration records identify overlays rather than treating a definition as an instance. Definition and overlay changes persist independently; changing one overlay does not change another using the same definition. Editing a shared definition updates all overlays referencing it without resetting their independent state, background, or geometry.
+
+- In standalone clients, layout controls can update an editable definition's name, description, purpose, roles, dependencies, and resize mode through a shared validated settings action. It uses the same persistence and undo history as chat edits, refreshes dependent views, and reports failures without discarding the user's draft.
+- A settings action accepts only dependency IDs of available shared modules. Reject unknown IDs without saving or clearing the draft.
+- Saving an unchanged description or list preserves its stored value, including line endings or legacy list entries, without adding an undo entry.
+- Saving an unchanged default purpose or resize mode preserves an absent stored value without adding an undo entry.
+- Reject unsupported fields, invalid values, and changes to read-only definitions. Author assignment uses the signed-in avatar; last modified is maintained by the application.
+- Verify each supported field, invalid values, read-only definitions, save failures, undo, and refresh after an update.
+- A layout state control may encode an extra string state value as a JSON string. Decode it before dispatch so leading and trailing whitespace and line breaks survive HTML rendering; ignore a malformed encoded value without changing state.
 
 Layout text can be selected and copied with the platform copy shortcut (Cmd+C on macOS, Ctrl+C on Windows) or a right-click Copy action. Editable inputs support cut using the platform shortcut (Cmd+X on macOS, Ctrl+X on Windows) and a right-click Cut action, and paste using the platform shortcut (Cmd+V on macOS, Ctrl+V on Windows) and a right-click Paste action. Right-clicking editable text provides the usual editing actions. This behavior applies generically to layouts without identifying particular layout definitions. Preserve layout-defined interaction, window dragging and resizing, and drag recovery. Verify selection, copying, cutting, and pasting in layout content and inputs on macOS and Windows.
 
@@ -170,7 +178,7 @@ During a live resize of the Mac layout chooser, its panel follows the current vi
 
 When calculated content arrives after an initial layout shell, measure and apply sizing using the actual content, including for the layout chooser. Do not finalize automatic layout-selection sizing from an empty or incomplete shell. Respect the layout's resize mode, saved geometry, zoom, screen bounds, and any manual resize made while content was loading. Later content changes continue to follow the normal sizing rules. Verify delayed content, repeated chooser openings, Scale and Reflow layouts, restored geometry, and manual resizing during loading on macOS and Windows.
 
-Each layout definition has a resize mode. Show its name as read-only layout information inside the Definition's collapsible **Information** section. Do not display it elsewhere or present a resize-mode selector or another direct user control. A user can request changes through the layout editing model for an editable definition; a read-only definition cannot be changed.
+Each layout definition has a resize mode. An editable definition's mode can be changed through layout controls or chat; a read-only definition cannot be changed.
 
 | Mode | Overlay resizing behavior |
 | --- | --- |
