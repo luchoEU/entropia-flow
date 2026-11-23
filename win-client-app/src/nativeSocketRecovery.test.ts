@@ -14,6 +14,27 @@ class FakeSocket extends EventTarget {
 }
 
 describe('native API connection recovery', () => {
+    it('retries an initial native socket error even if no close event follows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sockets: FakeSocket[] = [], timers: Array<() => void> = [];
+        const socket = new RecoverableNativeSocket(() => { const native = new FakeSocket(); sockets.push(native); return native as unknown as WebSocket; }, callback => { timers.push(callback); return 1 as any; }, () => {});
+        sockets[0].close = () => {};
+        let opens = 0;
+        socket.addEventListener('open', () => opens++);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        sockets[0].dispatchEvent(new Event('error'));
+        if (timers.length) { timers.shift()!(); sockets[1].open(); }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sockets).toHaveLength(2);
+        expect(opens).toBe(1);
+        socket.close();
+    });
     it('restarts only a stream that failed during the interruption', () => {
         // ============================================================================
         // ARRANGE
@@ -100,6 +121,39 @@ describe('native API connection recovery', () => {
         expect(dispatched).toBe(1);
         expect(ready).toBe(1);
         expect(sockets[1].sent).toHaveLength(1);
+    });
+    it('allows the bundled client to become ready after an initial socket error', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sockets: FakeSocket[] = [];
+        class Native extends FakeSocket {
+            static OPEN = 1;
+            constructor(_url: string) { super(); sockets.push(this); }
+        }
+        const target = Object.assign(new EventTarget(), {
+            WebSocket: Native, NL_PORT: 12345, NL_TOKEN: 'synthetic.token', NL_GINJECTED: true,
+            NL_ARGS: [], NL_CMETHODS: [], NL_EXTENABLED: false, location: { hostname: '127.0.0.1' },
+            sessionStorage: { setItem() {}, getItem() { return null; } },
+            URL, Event, CustomEvent, MessageEvent, crypto, setTimeout, clearTimeout, queueMicrotask,
+        }) as any;
+        target.window = target;
+        installNativeSocketRecovery(target, 12345);
+        runInNewContext(readFileSync(new URL('../resources/js/neutralino.js', import.meta.url), 'utf8'), target);
+        let ready = 0;
+        target.addEventListener('ready', () => ready++);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        target.Neutralino.init();
+        sockets[0].dispatchEvent(new Event('error'));
+        await new Promise(resolve => setTimeout(resolve, 300));
+        sockets[1].open();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ready).toBe(1);
+        expect(sockets).toHaveLength(2);
     });
     it('wraps only the native API socket and leaves relay sockets unchanged', () => {
         // ============================================================================

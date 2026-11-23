@@ -15,8 +15,10 @@ import { interpolate } from "./utils";
 import { readClientSettings, readDefinitionSelectionFromStorage } from "./clientSettings";
 import { WindowData } from "./windows";
 import { initMacMenu } from './macMenu';
+import { installNativeSocketRecovery } from './nativeSocketRecovery';
 
 const pageClientStarted = performance.now();
+installNativeSocketRecovery(globalThis, NL_PORT);
 Neutralino.init();
 initMacMenu(false, undefined, undefined, () => closeOverlay(true));
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });

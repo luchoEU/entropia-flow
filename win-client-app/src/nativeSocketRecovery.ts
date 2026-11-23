@@ -85,9 +85,12 @@ export class RecoverableNativeSocket extends EventTarget {
             this.dispatchEvent(new MessageEvent('message', { data }));
         });
         socket.addEventListener('close', () => this.disconnected(socket));
-        // The native library replaces the page on socket errors. A transient
-        // error is followed by close and should instead enter recovery.
-        socket.addEventListener('error', () => {});
+        // Some implementations do not deliver close after an error. Retire
+        // this connection immediately and ignore any later close event.
+        socket.addEventListener('error', () => {
+            this.disconnected(socket);
+            try { socket.close(); } catch { /* Already closed. */ }
+        });
     }
 
     private disconnected(socket: WebSocket): void {
