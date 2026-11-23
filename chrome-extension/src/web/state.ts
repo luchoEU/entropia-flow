@@ -24,7 +24,7 @@ interface BlueprintWebData {
     type: string
     level: number
     profession: string
-    item: BlueprintWebMaterial
+    item?: BlueprintWebMaterial
     materials: BlueprintWebMaterial[]
 }
 

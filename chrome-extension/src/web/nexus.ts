@@ -145,13 +145,13 @@ const _extractBlueprintData = (bp: EntropiaNexusBlueprint): BlueprintWebData => 
     type: bp.Properties.Type,
     level: bp.Properties.Level,
     profession: bp.Profession.Name,
-    item: {
+    item: bp.Product ? {
         name: bp.Product.Name,
         type: bp.Product.Properties.Type,
         quantity: undefined!,
         value: bp.Product.Properties.Economy?.MaxTT ?? 0,
         url: nexusApiUrl(bp.Product.Links.$Url)
-    },
+    } : undefined,
     materials: bp.Materials?.map(m => ({
         name: m.Item.Name,
         type: m.Item.Properties.Type,
@@ -227,7 +227,7 @@ interface EntropiaNexusBlueprint {
       Name: string;
       Links: EntropiaNexusLinks;
     };
-    Product: EntropiaNexusItem;
+    Product: EntropiaNexusItem | null;
     Materials: {
       Amount: number;
       Item: EntropiaNexusItem;

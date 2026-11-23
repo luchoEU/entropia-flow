@@ -67,3 +67,26 @@ it('refreshes effective recipe items and reports partial failures after other it
     await expect(refresh).rejects.toThrow('Could not refresh item data: Ore')
     expect(load.mock.calls.map(([name]) => name)).toEqual(['Ore', 'Powder', 'Product'])
 })
+
+it('loads usage when a blueprint has no product metadata', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const fetchMock = jest.mocked(fetchJson)
+    fetchMock.mockReset()
+    const ingredient = { Name: 'Ore', Properties: { Type: 'Material', Economy: { MaxTT: 1 } }, Links: { $Url: 'items/Ore' } }
+    const blueprint = { Name: 'Example Blueprint', Properties: { Type: 'Blueprint', Level: 1 }, Profession: { Name: 'Engineer' }, Product: null, Materials: [{ Item: ingredient, Amount: 3 }] }
+    fetchMock.mockResolvedValueOnce({ ok: true, result: { Blueprints: [blueprint], RefiningRecipes: [] } })
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await new EntropiaNexus().loadUsage('Ore')
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.ok).toBe(true)
+    expect(result.data?.blueprints).toEqual([expect.objectContaining({ name: 'Example Blueprint', item: undefined, materials: [expect.objectContaining({ name: 'Ore', quantity: 3 })] })])
+    expect(result.data?.refinings).toEqual([])
+})
