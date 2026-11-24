@@ -244,7 +244,7 @@ if(s.step==='categoryScan'){
     if(s.selectorOverflow||!s.selectorParts.length||s.selectorParts.length>8){if(!s.headerFallback)return act('ocr','headersFallback',{region:s.headerWideRegion,engine:'tesseract'});throw new Error('Could not verify All Categories. Select All Categories in the game before scanning.');}s.selectorParts.sort(function(a,b){return a.left-b.left;});var selector='';for(var k=0;k<s.selectorParts.length;k++)selector+=s.selectorParts[k].text;if(selector.length>60||selector.length<2)throw new Error('Could not verify All Categories. Select All Categories in the game before scanning.');var maybeAll='allcategories'.indexOf(selector)===0||'allcategories'.slice(-selector.length)===selector||categoryNearAll(selector);if(maybeAll&&selector.length<8)throw new Error('Could not verify All Categories. Select All Categories in the game before scanning.');if(!maybeAll){if(!s.window||!s.visualButtons||s.categorySelectionAttempts)throw new Error('Select All Categories in the game before scanning.');s.categorySelectionAttempts=1;s.selectorBounds=s.selectorParts[0].bounds;s.categorySelectorText=selector;s.categoryNameBounds=s.names&&s.names.length===1?s.names[0]:null;s.categoryTarget={x:Math.floor((s.selectorBounds.left+s.selectorBounds.right)/2),y:Math.floor((s.selectorBounds.top+s.selectorBounds.bottom)/2)};return act('sample','categorySelectorProof',{region:{left:s.categoryTarget.x-2,top:s.categoryTarget.y-2,right:s.categoryTarget.x+3,bottom:s.categoryTarget.y+3},stride:1});}
     s.categoryChecked=true;s.step='headersFinalize';
 }
-if(s.step==='categorySelectorProof'||s.step==='categoryOptionProof'){var g=s.gridRect,p=s.categoryTarget;return act('click',s.step==='categorySelectorProof'?'categoryOpened':'categorySelected',{point:p,proofRegion:{left:p.x-2,top:p.y-2,right:p.x+3,bottom:p.y+3},proof:r.rgb,forbidden:{left:g.left+1,top:g.top+1,right:g.left+3,bottom:g.top+3},reference:g,anchor:s.gridAnchor||s.visualButtons.right,safetyRegion:g});}
+if(s.step==='categorySelectorProof'||s.step==='categoryOptionProof'){var g=s.gridRect,p=s.categoryTarget,option=s.step==='categoryOptionProof',input={point:p,proofRegion:{left:p.x-2,top:p.y-2,right:p.x+3,bottom:p.y+3},proof:r.rgb,forbidden:{left:g.left+1,top:g.top+1,right:g.left+3,bottom:g.top+3},reference:g,anchor:s.gridAnchor||s.visualButtons.right,safetyRegion:g};if(option)input.park={x:Math.floor((g.left+g.right)/2),y:g.top+8};return act('click',option?'categorySelected':'categoryOpened',input);}
 if(s.step==='categoryOpened'){if(!r||!r.ok)throw new Error('Could not open category selector');return act('wait','categoryMenuWait',800);}
 if(s.step==='categoryMenuWait')return act('step','categoryMenuCapture',{label:'Selecting All Categories',freshFrame:true});
 if(s.step==='categoryMenuCapture'){var g=s.gridRect;return act('ocr','categoryMenu',{region:{left:g.left,top:s.selectorBounds.bottom,right:g.left+Math.ceil((g.right-g.left)*0.4),bottom:g.bottom}});}
@@ -588,12 +588,13 @@ function act(next){s.step=next;return {action:'wait',args:0,state:s};}
 function clean(value){value=String(value).toLowerCase();var out='';for(var i=0;i<value.length;i++){var c=value.charAt(i);if((c>='a'&&c<='z')||(c>='0'&&c<='9'))out+=c;}return out;}
 if(!s.step){
  s.input=clean(s.text);if(s.input.length<3||!s.catalog||!s.catalog.length)throw new Error('Skill name is unreadable');
- s.limit=s.input.length<=3?0:Math.min(4,Math.floor(s.input.length/2));s.i=0;s.best='';s.bestDistance=s.limit+1;s.tied=false;return act('match');
+ var raw=String(s.text).trim(),last=raw.charAt(raw.length-1);s.truncated=last==='.'||last==='…';s.limit=s.input.length<=3?0:Math.min(4,Math.floor(s.input.length/2));s.i=0;s.best='';s.bestDistance=s.limit+1;s.tied=false;return act('match');
 }
 if(s.step==='match'){
  var end=Math.min(s.i+10,s.catalog.length);
  for(;s.i<end;s.i++){
   var item=s.catalog[s.i],target=item.normalized;
+  if(s.truncated){if(target.indexOf(s.input)===0){if(s.best)s.tied=true;else{s.best=item.name;s.bestDistance=0;}}continue;}
   if(Math.abs(s.input.length-target.length)>s.limit||(s.bestDistance===0&&target!==s.input))continue;
   if(target===s.input){if(s.bestDistance===0)s.tied=true;else{s.best=item.name;s.bestDistance=0;s.tied=false;}continue;}
   s.target=target;s.candidateName=item.name;s.dp=[];for(var j=0;j<=target.length;j++)s.dp[j]=j;s.dpRow=1;return act('distance');
@@ -624,12 +625,13 @@ function act(next){s.step=next;return {action:'wait',args:0,state:s};}
 function clean(value){value=String(value).toLowerCase();var out='';for(var i=0;i<value.length;i++){var c=value.charAt(i);if((c>='a'&&c<='z')||(c>='0'&&c<='9'))out+=c;}return out;}
 if(!s.step){
  s.input=clean(s.text);if(s.input.length<3||!s.catalog||!s.catalog.length)throw new Error('Skill name is unreadable');
- s.limit=s.input.length<=3?0:Math.min(4,Math.floor(s.input.length/2));s.i=0;s.best='';s.bestDistance=s.limit+1;s.tied=false;return act('match');
+ var raw=String(s.text).trim(),last=raw.charAt(raw.length-1);s.truncated=last==='.'||last==='…';s.limit=s.input.length<=3?0:Math.min(4,Math.floor(s.input.length/2));s.i=0;s.best='';s.bestDistance=s.limit+1;s.tied=false;return act('match');
 }
 if(s.step==='match'){
  var end=Math.min(s.i+10,s.catalog.length);
  for(;s.i<end;s.i++){
   var item=s.catalog[s.i],target=item.normalized;
+  if(s.truncated){if(target.indexOf(s.input)===0){if(s.best)s.tied=true;else{s.best=item.name;s.bestDistance=0;}}continue;}
   if(Math.abs(s.input.length-target.length)>s.limit||(s.bestDistance===0&&target!==s.input))continue;
   if(target===s.input){if(s.bestDistance===0)s.tied=true;else{s.best=item.name;s.bestDistance=0;s.tied=false;}continue;}
   s.target=target;s.candidateName=item.name;s.dp=[];for(var j=0;j<=target.length;j++)s.dp[j]=j;s.dpRow=1;return act('distance');
@@ -657,7 +659,7 @@ function act(name,next,args){s.step=next;return {action:name,args:args,state:s};
 function textLines(lines){var v=(lines||[]).slice();v.sort(function(a,b){return a.bounds.left-b.bounds.left;});var out=[];for(var i=0;i<v.length;i++)if(v[i].text)out.push(String(v[i].text));return out.join(' ').trim();}
 function digits(x){if(!x)return false;for(var i=0;i<x.length;i++)if(x.charAt(i)<'0'||x.charAt(i)>'9')return false;return true;}
 function cleanBatch(value){value=String(value).toLowerCase();var out='';for(var i=0;i<value.length;i++){var c=value.charAt(i);if((c>='a'&&c<='z')||(c>='0'&&c<='9'))out+=c;}return out;}
-function batchName(row,lines,catalog){var area=row.nameRegion,items=[];for(var i=0;i<(lines||[]).length;i++){var b=lines[i].bounds;if(!b||b.left<area.left||b.right>area.right||b.top<area.top||b.bottom>area.bottom||b.right<=b.left||b.bottom<=b.top)continue;items.push(lines[i]);}items.sort(function(a,b){return a.bounds.left-b.bounds.left;});for(var i=1;i<items.length;i++)if(items[i].bounds.left<items[i-1].bounds.right)return '';var text=cleanBatch(textLines(items)),name='';if(!text)return '';for(var i=0;i<catalog.length;i++)if(catalog[i].normalized===text){if(name)return '';name=catalog[i].name;}return name;}
+function batchName(row,lines,catalog){var area=row.nameRegion,items=[];for(var i=0;i<(lines||[]).length;i++){var b=lines[i].bounds;if(!b||b.left<area.left||b.right>area.right||b.top<area.top||b.bottom>area.bottom||b.right<=b.left||b.bottom<=b.top)continue;items.push(lines[i]);}items.sort(function(a,b){return a.bounds.left-b.bounds.left;});for(var i=1;i<items.length;i++)if(items[i].bounds.left<items[i-1].bounds.right)return '';var raw=textLines(items),text=cleanBatch(raw),name='',last=raw.charAt(raw.length-1),truncated=last==='.'||last==='…';if(!text||truncated&&text.length<3)return '';for(var i=0;i<catalog.length;i++)if(truncated?catalog[i].normalized.indexOf(text)===0:catalog[i].normalized===text){if(name)return '';name=catalog[i].name;}return name;}
 function validPoints(x){var p=String(x).split('.');if(p.length>2||(p.length===2&&!digits(p[1])))return false;var g=p[0].split(',');if(!digits(g[0])||(g.length>1&&g[0].length>3))return false;for(var i=1;i<g.length;i++)if(g[i].length!==3||!digits(g[i]))return false;return true;}
 function columnPoint(row,lines){
  var area=row.pointsRegion,found='';for(var i=0;i<(lines||[]).length;i++){var item=lines[i],b=item.bounds;if(!b||b.right<=area.left||b.left>=area.right||b.bottom<=area.top||b.top>=area.bottom)continue;
@@ -791,7 +793,7 @@ if(s.phase==='batchNames'){var recorded=[];for(var i=0;i<s.seen.length;i++)if(s.
 if(s.phase==='nextRow'){
  if(s.sortVerified&&s.nearCount>=3)return act('restoreOverlays','restored');
  while(s.cursor<s.visible.length&&(!s.visible[s.cursor].name||s.seen.indexOf(s.visible[s.cursor].name)>=0))s.cursor++;
- if(s.cursor<s.visible.length){s.row=s.visible[s.cursor];if(s.sortVerified){var currentPoints=pointsNumber(s.row.points);if(currentPoints<0)throw new Error('Skill points are unreadable');if(typeof s.lastPoints==='number'&&currentPoints>s.lastPoints)throw new Error('Points are no longer sorted descending');}s.panelOpenRetried=false;s.selectionAttempts=1;if(s.selectionRecoveryName)return act('step','recoveryRowCapture',{label:'Checking skill position',freshFrame:true});if(!s.selectionProbeDone){s.selectionProbeDone=true;detailRegions();s.currentLabel='Checking selected skill';return act('step','preselectRead',s.currentLabel);}return proof(s.row.position,dummy(),'selected');}
+ if(s.cursor<s.visible.length){s.row=s.visible[s.cursor];if(s.sortVerified){var currentPoints=pointsNumber(s.row.points);if(currentPoints<0)throw new Error('Skill points are unreadable');}s.panelOpenRetried=false;s.selectionAttempts=1;if(s.selectionRecoveryName)return act('step','recoveryRowCapture',{label:'Checking skill position',freshFrame:true});if(!s.selectionProbeDone){s.selectionProbeDone=true;detailRegions();s.currentLabel='Checking selected skill';return act('step','preselectRead',s.currentLabel);}return proof(s.row.position,dummy(),'selected');}
  if(s.scroll.atBottom){if(!s.totalPages)throw new Error('Could not verify the total page count');if(s.page===s.totalPages){if(s.sortVerified)throw new Error('Reached the last page before three consecutive skills met the extraction threshold');return act('restoreOverlays','restored');}s.sub={grid:s.grid};return act('wait','pageArrow',0);}
  s.previous=s.visibleNames;s.previousThumb=s.scroll.thumb;s.pendingScrolls=1;s.rollback=0;s.scrollDelta=-(s.scrollStep||120);return proof(s.scroll.point,dummy(),'scrolled','scroll');
 }
@@ -909,7 +911,7 @@ function startDigitReads(){s.valueCandidates=[];s.valueFirst='';s.valueSecond=''
 if(s.phase==='readDigit'){
  if(s.digitIndex>=s.panel.pairs.length){s.valueVerified=true;s.phase='value';}else{var d=s.panel.pairs[s.digitIndex].digit,w=s.window.bounds;if(!d||d.right<=d.left||d.bottom<=d.top)return ambiguous();s.digitRegion={left:Math.max(w.left,d.left-2),top:Math.max(w.top,d.top-2),right:Math.min(w.right,d.right+2),bottom:Math.min(w.bottom,d.bottom+2)};if(s.digitRegion.right<=s.digitRegion.left||s.digitRegion.bottom<=s.digitRegion.top)return ambiguous();return act('step','startDigit',{label:'Reading extraction digit '+(s.digitIndex+1)+' of '+s.panel.pairs.length,reuseFrame:true});}
 }
-if(s.phase==='startDigit'){s.phase='digitValue';return {action:'ocr',state:s,args:{region:s.digitRegion,numeric:true,engine:'skill-digit'},recover:true};}
+if(s.phase==='startDigit'){s.phase='digitValue';return {action:'ocr',state:s,args:{region:s.digitRegion,numeric:true,engine:'rapid-digit',scale:2},recover:true};}
 if(s.phase==='digitValue'){var value=String(r&&r.text||'').trim();if(s.valueCandidates)s.valueCandidates.push(value);if(!numeric(value)||value.length!==1)return ambiguous();s.digitText+=value;s.digitIndex++;return act('wait','readDigit',0);}
 if(s.phase==='valueStableBaseline')return act('sample','valueStableStart',{region:s.panel.value,stride:1});
 if(s.phase==='valueStableStart'){if(!r.rgb)throw new Error('Extraction value image is unreadable');s.valueStableImage=r.rgb;return act('wait','valueStableRefresh',100);}

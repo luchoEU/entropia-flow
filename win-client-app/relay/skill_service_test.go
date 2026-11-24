@@ -2081,6 +2081,55 @@ func TestRapidDigitReadsDiagnosticCapture(t *testing.T) {
 	}
 }
 
+func TestRapidDigitReadsSavedAmbiguityCaptures(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	requireRapidOCR(t)
+	cases := []struct {
+		name  string
+		want  string
+		boxes []skillRect
+	}{
+		{"27", "27", []skillRect{{5, 4, 17, 21}, {35, 4, 47, 20}}},
+		{"1006", "1006", []skillRect{{5, 4, 15, 21}, {35, 4, 45, 21}, {65, 4, 75, 21}, {95, 5, 106, 21}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			file, err := os.Open(filepath.Join("testdata", "skill-ambiguity-"+tc.name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			img, err := png.Decode(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// ============================================================================
+			// ACT
+			// ============================================================================
+			var got string
+			for _, box := range tc.boxes {
+				crop, err := skillVerificationCrop(img, skillPoint{}, box)
+				if err != nil {
+					t.Fatal(err)
+				}
+				digit, err := recognizeSkillDoubleSize(context.Background(), crop, "rapid-digit")
+				if err != nil {
+					t.Fatal(err)
+				}
+				got += digit
+			}
+			// ============================================================================
+			// ASSERT
+			// ============================================================================
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGenericPanelClickUsesBoundedSafetyOCR(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

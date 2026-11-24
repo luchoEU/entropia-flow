@@ -180,6 +180,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/testdata/skill-ambiguity-441.png](win-client-app/relay/testdata/skill-ambiguity-441.png) | Extraction-value OCR ambiguity capture showing 441 |
 | [win-client-app/relay/testdata/skill-ambiguity-473.png](win-client-app/relay/testdata/skill-ambiguity-473.png) | Extraction-value OCR ambiguity capture showing 473 |
 | [win-client-app/relay/testdata/skill-ambiguity-1714.png](win-client-app/relay/testdata/skill-ambiguity-1714.png) | Extraction-value OCR ambiguity capture showing 1714 |
+| [win-client-app/relay/testdata/skill-ambiguity-27.png](win-client-app/relay/testdata/skill-ambiguity-27.png) | Captured green extraction digits for RapidOCR regression coverage |
+| [win-client-app/relay/testdata/skill-ambiguity-1006.png](win-client-app/relay/testdata/skill-ambiguity-1006.png) | Captured mixed-color extraction digits for RapidOCR regression coverage |
 | [win-client-app/relay/testdata/skill-page-dim.png](win-client-app/relay/testdata/skill-page-dim.png) | Dim page-indicator capture used to verify scanner OCR |
 | [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
 | [win-client-app/relay/skill_panel_wait_test.go](win-client-app/relay/skill_panel_wait_test.go) | Extraction panel readiness and cancellation coverage |

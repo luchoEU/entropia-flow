@@ -26,6 +26,12 @@ function scanError(value: unknown): string {
     if (/grid|skill window|window controls/i.test(text)) return 'Scan stopped: skill window could not be identified.';
     if (/permission|accessibility|screen recording/i.test(text)) return 'Scan stopped: check required permissions.';
     if (/obstruct|pointer moved/i.test(text)) return 'Scan stopped: game input was obstructed.';
+    if (/skill name is unreadable/i.test(text)) return 'Scan failed: skill name unreadable. See diagnostics for details.';
+    const message = text.trim().replace(/[.!?]+$/, '');
+    if (/^[a-z ]+$/i.test(message)) {
+        const summary = message.split(/\s+/).slice(0, 4).join(' ');
+        if (summary) return `Scan failed: ${summary}. See diagnostics for details.`;
+    }
     return 'Scan failed. See diagnostics for details.';
 }
 

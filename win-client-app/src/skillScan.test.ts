@@ -308,6 +308,27 @@ it('selects only a unique All Categories option below the selector', () => {
     expect(() => run([option,option])).toThrow('Could not uniquely identify');
 });
 
+it('parks after selecting a category before capturing the verified selection', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = {step:'categoryOptionProof', categoryTarget:{x:80,y:140}, gridRect:{left:10,top:20,right:510,bottom:420}, visualButtons:{right:{left:450,top:350,right:470,bottom:370}}};
+    const run = (s:any, result:any) => Object.fromEntries(executeLayoutJavaScript(SKILL_GRID_DETECTION_WORKFLOW, {workflowState:s, workflowResult:result}, 100000).map(item => [item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const click = run(state, {rgb:'proof'});
+    const wait = run(click.state, {ok:true});
+    const capture = run(wait.state, {});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(click.args.park).toEqual({x:260,y:28});
+    expect(wait.action).toBe('wait');
+    expect(capture.args.freshFrame).toBe(true);
+    expect(() => run(click.state, {ok:false})).toThrow();
+});
+
 it('retries a closed category selector only after verifying the unchanged header', () => {
     // ============================================================================
     // ARRANGE
@@ -984,6 +1005,23 @@ it('verifies descending points before extraction and requests a guarded sort whe
     expect(mixed.state.afterInput).toBe('sortChanged');
     expect(ascendingMinimums.state.afterInput).toBe('sortChanged');
     expect(ascendingMinimums.state.target).toEqual({x: 80, y: 25});
+});
+
+it('continues reading a later row when its points increase', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = {phase:'nextRow', seen:[], seenPages:[], sortVerified:true, lastPoints:7094.26, nearCount:0, cursor:0, visible:[{name:'Anatomy',points:'9144.12',position:{x:100,y:200}}], selectionProbeDone:true, grid:{rectangle:{left:0,top:0,right:500,bottom:500},buttons:{right:{left:450,top:450,right:480,bottom:480}}}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, {workflowState:state, workflowResult:{}}, 100000).map(item => [item.name,item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.row.name).toBe('Anatomy');
+    expect(result.action).toBe('step');
 });
 
 it('allows a third sort click when the first was ignored and the second sorted ascending', () => {
@@ -1766,6 +1804,44 @@ it('corrects an unambiguous OCR name and rejects a tie', async () => {
     // ============================================================================
     expect(corrected).toEqual({ name: 'Agility', distance: 1 });
     await expect(run('Attacx')).rejects.toThrow('Unknown or ambiguous skill name');
+});
+
+it('matches the captured truncated name only when its catalog prefix is unique', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const names = BUNDLED_SKILL_NAMES;
+    const catalog = names.map(name => ({name, normalized:name.toLowerCase().replace(/[^a-z0-9]/g, '')}));
+    const run = (text:string) => runSkillLayoutWorkflow(SKILL_NAME_WORKFLOW, {wait:async()=>null}, new AbortController().signal, executeLayoutJavaScript, {text,catalog});
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await run('Manufacture Mechanical Equi.');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({name:'Manufacture Mechanical Equipment', distance:0});
+    await expect(run('Manufacture...')).rejects.toThrow('Unknown or ambiguous');
+    await expect(run('Manufacture Mechanical Equi')).rejects.toThrow();
+});
+
+it('uses a unique truncated catalog name from batch OCR', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const name = 'Manufacture Mechanical Equipment';
+    const rows = [{position:{x:100,y:25},nameRegion:{left:10,top:0,right:260,bottom:45},pointsRegion:{left:270,top:0,right:350,bottom:45}}];
+    const catalog = BUNDLED_SKILL_NAMES.map(name => ({name,normalized:name.toLowerCase().replace(/[^a-z0-9]/g, '')}));
+    const batch = [{text:'Manufacture Mechanical Equi.',bounds:{left:15,top:10,right:250,bottom:30}}];
+    const operations = {wait:async()=>null, ocr:async()=>({text:'833.08'}), components:async()=>{throw new Error('unexpected individual read');}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, {rows,catalog,batch}) as Array<{name:string}>;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result[0].name).toBe(name);
 });
 
 it('reads named rows while treating the visibly blank first position as blank', async () => {
@@ -4073,7 +4149,7 @@ it('reads each extraction digit directly without repeated whole-value OCR', asyn
     // ============================================================================
     await expect(run).rejects.toThrow('closed');
     expect(requests).toHaveLength(3);
-    expect(requests.every(request => request.engine === 'skill-digit')).toBe(true);
+    expect(requests.every(request => request.engine === 'rapid-digit' && request.scale === 2)).toBe(true);
 });
 
 it('captures an extraction value when digit geometry is missing', async () => {

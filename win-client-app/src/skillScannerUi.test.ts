@@ -83,7 +83,7 @@ it('displays diagnostic and partial CSV locations separately', async () => {
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(document.querySelector('[role=status]')!.textContent).toBe('Scan failed. See diagnostics for details.');
+    expect(document.querySelector('[role=status]')!.textContent).toBe('Scan failed: scroll failed. See diagnostics for details.');
     expect(document.querySelector('[data-skill-diagnostic]')!.textContent).toBe('Diagnostics saved: /diagnostics');
     expect(document.querySelector('[data-skill-csv]')!.textContent).toBe('CSV saved: /Downloads/partial.csv');
 });
