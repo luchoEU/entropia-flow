@@ -308,6 +308,30 @@ it('selects only a unique All Categories option below the selector', () => {
     expect(() => run([option,option])).toThrow('Could not uniquely identify');
 });
 
+it('retries a closed category selector only after verifying the unchanged header', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const selector = {left: 30, top: 100, right: 90, bottom: 112};
+    const header = {left: 30, top: 145, right: 100, bottom: 157};
+    const state = {step:'categoryMenu', selectorBounds:selector, categorySelectorText:'attributes', categoryNameBounds:header, categorySelectionAttempts:1, categoryTarget:{x:60,y:106}, gridRect:{left:0,top:0,right:500,bottom:400}};
+    const run = (s:any, lines:any[]) => Object.fromEntries(executeLayoutJavaScript(SKILL_GRID_DETECTION_WORKFLOW, {workflowState:s, workflowResult:{lines}}, 100000).map(item => [item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const check = run(state, []);
+    const retry = run(check.state, [{text:'Attributes',bounds:selector}, {text:'Skill Name',bounds:header}]);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(check.state.step).toBe('categoryRetryVerify');
+    expect(retry.action).toBe('sample');
+    expect(retry.state.step).toBe('categorySelectorProof');
+    expect(retry.state.categorySelectionAttempts).toBe(2);
+    expect(() => run(check.state, [{text:'Attributes',bounds:selector}])).toThrow();
+    expect(() => run({...state, categorySelectionAttempts:2}, [])).toThrow();
+});
+
 it('checks categories with many pages without guessing on an unclear All Categories reading', async () => {
     // ============================================================================
     // ARRANGE
