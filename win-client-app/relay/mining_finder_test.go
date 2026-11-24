@@ -258,6 +258,52 @@ func TestMiningFinderDiagnosticsRetainSingleUnreadableCandidate(t *testing.T) {
 	}
 }
 
+func TestMiningFinderClaimWithJoinedWordsAndMisreadSizeLabel(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	finder := image.NewRGBA(image.Rect(0, 0, 474, 351))
+	lines := []skillOCRLine{
+		{text: "754m", bounds: skillRect{Left: 168, Top: 61, Right: 222, Bottom: 82}},
+		{text: "CinnabarOre", bounds: skillRect{Left: 111, Top: 96, Right: 220, Bottom: 114}},
+		{text: "You have foundaresource.", bounds: skillRect{Left: 11, Top: 143, Right: 180, Bottom: 157}},
+		{text: "Follow the arrows toits location.", bounds: skillRect{Left: 10, Top: 163, Right: 219, Bottom: 179}},
+		{text: "Estlmated slze:Conslderable", bounds: skillRect{Left: 11, Top: 183, Right: 193, Bottom: 197}},
+		{text: "(10)", bounds: skillRect{Left: 9, Top: 203, Right: 38, Bottom: 220}},
+	}
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) { return lines, "", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	claim, state := recognizeMiningFinderResult(context.Background(), finder, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if state != "found" || !claim.Active || claim.Depth != "754 m" || claim.Type != "CinnabarOre" || claim.Size != "Conslderable (10)" {
+		t.Fatalf("state=%q claim=%+v", state, claim)
+	}
+}
+
+func TestMiningFinderDoesNotTreatUnrelatedTextAsClaim(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	finder := image.NewRGBA(image.Rect(0, 0, 474, 351))
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return []skillOCRLine{{text: "No resource found nearby", bounds: skillRect{Left: 11, Top: 143, Right: 200, Bottom: 157}}}, "", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	claim, state := recognizeMiningFinderResult(context.Background(), finder, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if state != "" || claim.Active {
+		t.Fatalf("state=%q claim=%+v", state, claim)
+	}
+}
+
 func TestMiningFinderClaimFields(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

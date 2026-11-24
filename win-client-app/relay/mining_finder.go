@@ -136,7 +136,7 @@ type miningFinderClaim struct {
 }
 
 var miningClaimDepth = regexp.MustCompile(`(?i)^(\d+(?:[.,]\d+)?)\s*(m|meters?)$`)
-var miningClaimSize = regexp.MustCompile(`(?i)estimated\s+size\s*[:\-]\s*(.*)$`)
+var miningClaimSize = regexp.MustCompile(`(?i)est[iIl1]mated\s+s[iIl1]ze\s*[:\-]\s*(.*)$`)
 
 func recognizeMiningFinderClaim(ctx context.Context, finder image.Image, ocr miningSingleOCR) miningFinderClaim {
 	claim, _ := recognizeMiningFinderResult(ctx, finder, ocr)
@@ -213,7 +213,8 @@ func recognizeMiningFinderResult(ctx context.Context, finder image.Image, ocr mi
 		return miningFinderClaim{}, "empty"
 	}
 	match := miningClaimSize.FindStringSubmatch(statusText)
-	if len(match) != 2 && !strings.Contains(strings.ToLower(statusText), "found a resource") {
+	joinedStatus := strings.Join(strings.Fields(lower), "")
+	if len(match) != 2 && !strings.Contains(joinedStatus, "foundaresource") {
 		return miningFinderClaim{}, ""
 	}
 	size := ""
