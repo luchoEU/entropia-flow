@@ -1,11 +1,11 @@
-import { createInitialStreamState, inheritBuiltinLayoutSpecifications, resetLegacyDefinitions } from './defaultLayouts'
+import { createInitialStreamState, inheritBuiltinLayoutSpecifications, resetLegacyDefinitions, upgradeNavigationChooser } from './defaultLayouts'
 import { exportToSavedLayout, savedToExportLayout, savedToRenderLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript, executeDirectJavaScript } from '../background/client/formulaJavaScript'
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
-import { STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
+import { PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 
 describe('default stream layouts', () => {
     it('uses shared Globals data without mutating events and tolerates missing modules', () => {
@@ -66,6 +66,28 @@ describe('default stream layouts', () => {
         expect(html).toContain('data-stream-action="layout-select"')
         expect(html).toContain('Alpha')
         expect(html).not.toContain('Beta')
+    })
+    it('sorts chooser roles by displayed name and upgrades unchanged formulas', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.chooser']
+        layout.formulaJavaScript = PREVIOUS_CHOOSER_FORMULA
+        const custom = { ...layout, formulaJavaScript: PREVIOUS_CHOOSER_FORMULA + ' // custom' }
+        const context = { layoutNavigation: { roles: ['trader', 'fishing', 'advanced', 'hunter'], layouts: [] }, activeOverlayRole: 'fishing' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const upgraded = upgradeNavigationChooser(layout)
+        const customUpgraded = upgradeNavigationChooser(custom)
+        const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(value => [value.name, value.value])) as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(upgraded).toBe(true)
+        expect(customUpgraded).toBe(false)
+        expect(values.chooserData.roles.map((role: any) => role.id)).toEqual(['all', 'fishing', 'hunter', 'advanced', 'trader'])
+        expect(values.chooserData.roles.find((role: any) => role.id === 'fishing').active).toBe(true)
     })
     it('calculates vehicle damage and hit timing over a rolling second', () => {
         // ============================================================================

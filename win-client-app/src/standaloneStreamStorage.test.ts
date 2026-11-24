@@ -9,7 +9,7 @@ import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -593,7 +593,7 @@ describe('standalone stream storage', () => {
         const storage = new StandaloneStreamStorage(area, false, platform);
         const stream = await storage.loadStream();
         const chooser = stream.layouts['entropiaflow.chooser'];
-        const previousFormula = STANDARD_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
+        const previousFormula = PREVIOUS_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
         chooser.formulaJavaScript = previousFormula;
         stream.layouts.copy = { ...structuredClone(chooser), name: 'My chooser' };
         await area.set(STORAGE_VIEW_STREAM, stream);

@@ -1,5 +1,5 @@
 /** Editable layout definition; all interactions use generic layout actions and state. */
-export const STANDARD_CHOOSER_FORMULA = `
+export const PREVIOUS_CHOOSER_FORMULA = `
 var nav = typeof layoutNavigation === 'object' && layoutNavigation ? layoutNavigation : {};
 var role = typeof activeOverlayRole === 'string' && activeOverlayRole ? activeOverlayRole : 'all';
 var query = typeof chooserSearch === 'string' ? chooserSearch.toLowerCase() : '';
@@ -34,6 +34,11 @@ var sourceTrash = Array.isArray(nav.trash) ? nav.trash : [];
 for (var k = 0; k < sourceTrash.length; k++) if (!query || String(sourceTrash[k].name || '').toLowerCase().indexOf(query) >= 0) trash.push(sourceTrash[k]);
 return { chooserData:{ rows:rows, roles:roles, trash:trash, canManage:!!nav.canManage, search:typeof chooserSearch === 'string' ? chooserSearch : '', choosing:view !== 'manage' && view !== 'trash', managing:view === 'manage' && !!nav.canManage, trashing:view === 'trash' && !!nav.canManage } };
 `;
+
+export const STANDARD_CHOOSER_FORMULA = PREVIOUS_CHOOSER_FORMULA.replace(
+  "var trash = [];",
+  "roles.sort(function(a,b) { var name = function(item) { return roleLabels[item.id] ? roleLabels[item.id].slice(roleLabels[item.id].indexOf(\" \") + 1) : item.label; }; return name(a).localeCompare(name(b), undefined, { sensitivity: \"base\" }); });\nvar trash = [];"
+);
 
 export const LEGACY_STANDARD_CHOOSER_HTML = `
 <section class="menu-container flow-panel flow-text">

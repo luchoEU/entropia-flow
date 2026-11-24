@@ -7,8 +7,8 @@ import type { StreamExportLayout, StreamSavedLayout, SharedFormulaModule } from 
 import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
-import { createInitialStreamState, applyBuiltinLayoutSpecifications, inheritBuiltinLayoutSpecifications } from '../../chrome-extension/src/stream/defaultLayouts';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { createInitialStreamState, applyBuiltinLayoutSpecifications, inheritBuiltinLayoutSpecifications, upgradeNavigationChooser } from '../../chrome-extension/src/stream/defaultLayouts';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
@@ -301,7 +301,8 @@ class StandaloneStreamStorage {
                 changed = true;
             }
             const chooser = existing.layouts?.['entropiaflow.chooser'];
-            const previousChooserFormula = STANDARD_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
+            if (upgradeNavigationChooser(chooser)) changed = true;
+            const previousChooserFormula = PREVIOUS_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
             if (chooser?.formulaJavaScript === previousChooserFormula) { chooser.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true; }
             const oldChooserCss = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }';
             const oldChooser = chooser?.htmlTemplate === LEGACY_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss;
