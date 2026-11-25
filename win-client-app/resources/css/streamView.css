@@ -103,6 +103,10 @@ body {
     width: 10px;
     height: 10px;
 }
+#entropia-flow-client-close:hover {
+    width: 20px;
+    height: 20px;
+}
 #entropia-flow-client-layout {
     border: 0;
     cursor: pointer;

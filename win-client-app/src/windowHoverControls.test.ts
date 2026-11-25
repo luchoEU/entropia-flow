@@ -41,6 +41,40 @@ function createMockElement() {
 }
 
 describe('window hover controls', () => {
+    it('enlarges the close control on hover and restores its compact size on exit', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const css = readFileSync(join(import.meta.dir, '../resources/css/streamView.css'), 'utf8');
+        const html = readFileSync(join(import.meta.dir, '../resources/streamView.html'), 'utf8');
+        const dom = new JSDOM(html);
+        const style = dom.window.document.createElement('style');
+        // jsdom does not update :hover from pointer events; emulate that state with a class.
+        style.textContent = css.replaceAll(':hover', '.test-hover');
+        dom.window.document.head.appendChild(style);
+        const area = dom.window.document.getElementById('entropia-flow-client-hover-area')!;
+        const close = dom.window.document.getElementById('entropia-flow-client-close')!;
+        area.classList.add('entropia-flow-client-close-visible');
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const compact = dom.window.getComputedStyle(close).width;
+        close.classList.add('test-hover');
+        const hovered = dom.window.getComputedStyle(close);
+        const hoveredSize = [hovered.width, hovered.height];
+        close.classList.remove('test-hover');
+        const exited = dom.window.getComputedStyle(close).width;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(compact).toBe('10px');
+        expect(hoveredSize).toEqual(['20px', '20px']);
+        expect(exited).toBe('10px');
+        dom.window.close();
+    });
     it('centers only the restore icon in the minimized square', () => {
         // ARRANGE
         const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
