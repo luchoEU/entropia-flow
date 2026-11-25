@@ -23,60 +23,6 @@ it('holds each hunting return until a kill and clears it on reset', () => {
     expect(reset).toEqual({ return_: '', loot_: '', decay_: '' })
 })
 
-it('holds calculated hunting DPP until refresh while fixed overrides take effect immediately', () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const latch = new HuntingReturnLatch()
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const initial = latch.dpp('one', 10, '2.00', 0)
-    const sameSnapshot = latch.dpp('one', 10, '3.00', 0)
-    const fixed = latch.dpp('one', 10, '3.00', 4)
-    const cleared = latch.dpp('one', 10, '3.00', 0)
-    const refreshed = latch.dpp('one', 20, '3.00', 0)
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect([initial, sameSnapshot, fixed, cleared, refreshed]).toEqual(['2.00', '2.00', '4.00', '2.00', '3.00'])
-})
-
-it('starts automatic DPP at 2.80 and retains the last positive snapshot value', () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const latch = new HuntingReturnLatch()
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const initial = latch.dpp('one', 10, '0.00', 0)
-    const updated = latch.dpp('one', 20, '3.20', 0)
-    const invalid = latch.dpp('one', 30, '—', 0)
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect([initial, updated, invalid]).toEqual(['2.80', '3.20', '3.20'])
-})
-
-it('retains automatic DPP when a hunting session resets', () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const latch = new HuntingReturnLatch()
-    latch.dpp('one', 10, '3.20', 0)
-    latch.update('one', 1, 5, { return_: '90%', loot_: '9', decay_: '10' })
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    latch.update('one', 0, 0, { return_: '', loot_: '', decay_: '' })
-    const value = latch.dpp('one', 20, '—', 0)
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect(value).toBe('3.20')
-})
-
 it('selects only a valid recorded inventory snapshot without resetting the log', async () => {
     // ============================================================================
     // ARRANGE

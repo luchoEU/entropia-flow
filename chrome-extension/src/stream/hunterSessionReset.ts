@@ -1,16 +1,6 @@
 /** Hold each overlay's return and tooltip until a new kill or session reset. */
 export class HuntingReturnLatch {
     private readonly entries = new Map<string, { count: number; time: number; values: { return_: string; loot_: string; decay_: string } }>()
-    private readonly dppEntries = new Map<string, { snapshot: number; value: string }>()
-    dpp(id: string, snapshot: number, calculated: string, fixed: number): string {
-        let entry = this.dppEntries.get(id)
-        if (!entry || (Number.isFinite(snapshot) && entry.snapshot !== snapshot)) {
-            const numeric = Number(calculated)
-            entry = { snapshot, value: Number.isFinite(numeric) && numeric > 0 ? numeric.toFixed(2) : entry?.value ?? '2.80' }
-            this.dppEntries.set(id, entry)
-        }
-        return Number.isFinite(fixed) && fixed > 0 ? fixed.toFixed(2) : entry.value
-    }
     update(id: string, count: number, time: number, values: { return_: string; loot_: string; decay_: string }) {
         if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(time) || time <= 0) {
             this.entries.delete(id)

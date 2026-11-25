@@ -5135,11 +5135,15 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const api = new MockApiStorage()
-    api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
+    const api = new MockApiStorage() as any
+    api.saveOverlay = async () => {}
+    api.loadStreamMock.mockResolvedValue({ usedLayouts: ['hunt'], layouts: { hunt: huntLayout }, modules: [
         { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = huntingDelta; var huntingDeltaWithMarkup = huntingDelta;' }, ...huntingDependencies,
     ] } as any)
-    const builder = new StreamDataBuilder(api)
+    const builder = new StreamDataBuilder(api) as any
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    const calculate = async () => { builder._isDirty = true; await builder.tick(); return published.layoutData['overlay:one'] }
     let snapshotTime = 10, delta = -5, kills = [{ time: 5, value: 1 }]
     let damage = { total: 2800, history: [{ time: 5, value: 2800 }] }
     const empty = { history: [] }
@@ -5149,19 +5153,21 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
         { name: 'killsStats', value: { history: kills, count: kills.length, total: kills.length } },
     ] as any })
     await builder.updateState('stream')
+    builder.setUsedLayouts(['hunt'])
+    await builder.registerOverlay('one', 'hunt')
     // ============================================================================
     // ACT
     // ============================================================================
-    const first = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    const first = await calculate()
     damage = { total: 5600, history: [{ time: 15, value: 2800 }, ...damage.history] }
-    const sameSnapshot = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    const sameSnapshot = await calculate()
     damage = { total: 7000, history: [{ time: 15, value: 2800 }, { time: 5, value: 4200 }] }
-    const revisedHistory = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    const revisedHistory = await calculate()
     damage = { total: 5600, history: [{ time: 15, value: 2800 }, { time: 5, value: 2800 }] }
     snapshotTime = 20; delta = -10
-    const refreshed = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    const refreshed = await calculate()
     kills = [{ time: 25, value: 1 }, ...kills]
-    const next = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    const next = await calculate()
     // ============================================================================
     // ASSERT
     // ============================================================================
@@ -5171,9 +5177,9 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     expect(sameSnapshot.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
     expect(revisedHistory.dpp).toBe('1.87')
     expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
-    expect(refreshed.dpp).toBe('1.40')
+    expect(refreshed.dpp).toBe('1.87')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
-    expect(next.return_).toBe('25.00%')
+    expect(next.return_).toBe('28.59%')
 })
 
 test('publishes the selected layout specification to its Definition overlay', async () => {
@@ -5246,4 +5252,134 @@ test('exposes client trade notification delivery failures to the layout', async 
     // ASSERT
     // ============================================================================
     expect(data.renderData.commonData.chatTradeNotificationError).toBe('Could not show a trade notification.')
+})
+
+test.each([false, true])('persists convergent calculated state independently for each overlay (direct: %s)', async direct => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const saved = new Map<string, any>()
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ usedLayouts: ['demo'], layouts: { demo: { name: 'Demo', formulaJavaScript: "var old = typeof savedValue === 'string' ? savedValue : ''; return { value: old || 'ready', __stateUpdates: { savedValue: old || 'ready' } };" } }, modules: [] })
+    api.loadOverlay = async (id: string) => saved.get(id)
+    api.saveOverlay = jest.fn(async (id: string, value: any) => { saved.set(id, JSON.parse(JSON.stringify(value))) })
+    const builder = new StreamDataBuilder(api) as any
+    builder.directEvaluation = direct
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    const calculate = async () => { builder._isDirty = true; await builder.tick(); return published }
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    await builder.registerOverlay('one', 'demo')
+    await builder.registerOverlay('two', 'demo', { savedValue: 'other' })
+    api.saveOverlay.mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = await calculate()
+    await calculate()
+    builder.unregisterOverlay('one')
+    await builder.registerOverlay('one', 'demo')
+    const restored = await calculate()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saved.get('one').state.savedValue).toBe('ready')
+    expect(saved.get('two').state.savedValue).toBe('other')
+    expect(first.layoutData['overlay:one'].value).toBe('ready')
+    expect(first.layoutData['overlay:one'].__stateUpdates).toBeUndefined()
+    expect(restored.layoutData['overlay:one'].value).toBe('ready')
+    expect(api.saveOverlay).toHaveBeenCalledTimes(1)
+})
+
+test('rejects non-converging calculation state without saving', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ usedLayouts: ['demo'], layouts: { demo: { name: 'Demo', formulaJavaScript: "return { __stateUpdates: { flag: typeof flag === 'string' && flag === '1' ? '0' : '1' } };" } }, modules: [] })
+    api.saveOverlay = jest.fn(async () => {})
+    const builder = new StreamDataBuilder(api) as any
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    await builder.registerOverlay('one', 'demo')
+    api.saveOverlay.mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.tick()
+    const result = published
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(String(result.layoutData['overlay:one']['!error'])).toContain('did not converge')
+    expect(api.saveOverlay).not.toHaveBeenCalled()
+})
+
+test('keeps previews read-only and reports a calculation state save failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { __stateUpdates: { stored: 'yes' } };" } }, modules: [] })
+    api.saveOverlay = jest.fn(async () => {})
+    const builder = new StreamDataBuilder(api) as any
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    await builder.registerOverlay('one', 'demo')
+    api.saveOverlay.mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.getVariablesAndData()
+    const previewWrites = api.saveOverlay.mock.calls.length
+    api.saveOverlay.mockRejectedValue(new Error('disk unavailable'))
+    await builder.tick()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(previewWrites).toBe(0)
+    expect(String(published.layoutData['overlay:one']['!error'])).toContain('disk unavailable')
+    expect(builder.overviewOverlayState('one', 'demo').stored).toBeUndefined()
+})
+
+test('preserves a newer user state change while a calculation write is pending', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const saved = new Map<string, any>()
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { __stateUpdates: { answer: 'calculated' } };" } }, modules: [] })
+    let release!: () => void, started!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    const writing = new Promise<void>(resolve => { started = resolve })
+    let delay = false
+    api.saveOverlay = async (id: string, value: any) => { if (delay) { delay = false; started(); await blocked } saved.set(id, JSON.parse(JSON.stringify(value))) }
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    await builder.registerOverlay('one', 'demo')
+    delay = true
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const tick = builder.tick()
+    await writing
+    await builder.changeOverlayState('one', 'answer', 'user', undefined, true)
+    release()
+    await tick
+    await builder.flushOverlayWrites()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saved.get('one').state.answer).toBe('user')
+    expect(builder.overviewOverlayState('one', 'demo')?.answer).toBe('user')
 })

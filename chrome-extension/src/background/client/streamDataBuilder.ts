@@ -1117,7 +1117,7 @@ class StreamDataBuilder {
                 await yieldToEvents()
                 sliceStarted = performance.now()
             }
-            const state = layout.state ?? {};
+            let state = layout.state ?? {};
             const conversationTarget = typeof state.conversationTarget === 'string' ? state.conversationTarget : '';
             let conversationData: Record<string, unknown> = { target: conversationTarget, messages: [], status: { state: 'ready' } };
             const conversation = this._conversations.get(conversationTarget);
@@ -1248,6 +1248,59 @@ class StreamDataBuilder {
             let layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${overlayErrors[failedDependency] ?? 'module is missing'}` }]
                 : reused ?? await this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal);
+            // Evaluate state requests to a fixed point before making any durable write.
+            // Previews and validation never own an overlay and cannot write state.
+            const overlayId = id.startsWith('overlay:') ? id.slice(8) : undefined;
+            const originalOverlay = overlayId ? this._overlayInstances[overlayId] : undefined;
+            const originalState = dataSnapshot(originalOverlay?.state);
+            let nextState = { ...state };
+            let stateChanged = false;
+            for (let pass = 0; ; pass++) {
+                const request = layoutVariables.find(variable => variable.name === '__stateUpdates');
+                layoutVariables = layoutVariables.filter(variable => variable.name !== '__stateUpdates');
+                if (!request || layoutVariables.some(variable => variable.name === '!error')) break;
+                const updates = request.value;
+                if (!updates || typeof updates !== 'object' || Array.isArray(updates) || Object.entries(updates).some(([name, value]) => !name || name === '__proto__' || name === 'constructor' || name === 'prototype' || (typeof value !== 'string' && value !== null))) {
+                    layoutVariables = [{ name: '!error', value: 'Invalid layout state updates: expected an object of string or null values.' }];
+                    stateChanged = false;
+                    break;
+                }
+                if (!overlayId || validatingId || !originalOverlay || !this._activeOverlays.has(overlayId) || !this._activeRefresh || signal !== this._activeRefresh.signal) break;
+                const changed = Object.entries(updates).filter(([name, value]) => value === null ? nextState[name] != null : nextState[name] !== value);
+                if (!changed.length) break;
+                if (pass >= 8) {
+                    layoutVariables = [{ name: '!error', value: 'Layout state updates did not converge.' }];
+                    stateChanged = false;
+                    break;
+                }
+                nextState = { ...nextState, ...Object.fromEntries(changed) };
+                stateChanged = true;
+                layoutVariables = await this.getLayoutVariables({ ...backComputed, ...nextState }, layout, undefined, currentIndex, signal);
+            }
+            if (stateChanged && overlayId && originalOverlay) {
+                try {
+                    await this.mutateOverlay(async step => {
+                        this.throwIfCancelled(signal);
+                        const current = this._overlayInstances[overlayId];
+                        if (!this._activeOverlays.has(overlayId) || current !== originalOverlay || current.definitionId !== definitionId || dataSnapshot(current.state) !== originalState || (this._builderState.layouts?.[definitionId] ?? this.clientOverlayDefinition(definitionId))?.formulaJavaScript !== source) throw new Error('Layout state update became stale.');
+                        if (!this.apiStorage.saveOverlay) throw new Error('Overlay storage is unavailable.');
+                        const { layoutActionBusy: _transient, ...persistedState } = nextState;
+                        const next = { ...current, state: persistedState };
+                        await step('overlay-save', () => this.apiStorage.saveOverlay!(overlayId, next));
+                        if (signal?.aborted || this.signal?.aborted || this._overlayInstances[overlayId] !== current || !this._activeOverlays.has(overlayId)) {
+                            await step('overlay-restore', () => this.apiStorage.saveOverlay!(overlayId, this._overlayInstances[overlayId] ?? current));
+                            this.throwIfCancelled(signal);
+                            throw new Error('Layout state update became stale.');
+                        }
+                        this._overlayInstances[overlayId] = next;
+                        state = nextState;
+                        this._dirty = true;
+                    }, 'change-state');
+                } catch (error) {
+                    if (error?.name === 'AbortError') throw error;
+                    layoutVariables = [{ name: '!error', value: `Could not save layout state: ${error instanceof Error ? error.message : String(error)}` }];
+                }
+            }
             if (reused) try { this.timing?.('layout.reuse', 0) } catch { /* Optional diagnostics. */ }
             if (!reused && key !== undefined && !layoutVariables.some(variable => variable.name === '!error')) {
                 try { refreshResults.set(definitionId, { key, variables: structuredClone(layoutVariables) }) } catch { /* Recalculate values that cannot be cloned. */ }
@@ -1259,11 +1312,6 @@ class StreamDataBuilder {
                 const count = typeof kills?.count === 'number' ? kills.count : typeof kills?.total === 'number' ? kills.total : time > 0 ? 1 : 0
                 // Clear the previous session before selecting its new DPP.
                 if (count <= 0 || time <= 0) this.huntingReturns.update(id, count, time, { return_: '', loot_: '', decay_: '' })
-                const snapshot = (layoutInputs.currentInventory as any)?.snapshotTime
-                const dpp = this.huntingReturns.dpp(id, typeof snapshot === 'number' ? snapshot : NaN, String(values.snapshotDPP || '—'), Number(values.fixedDPP_) || 0)
-                if (values.dpp !== dpp) {
-                    layoutVariables = await this.getLayoutVariables({ ...backComputed, huntingEffectiveDPP: Number(dpp) }, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal)
-                }
                 const finalValues = Object.fromEntries(layoutVariables.map(variable => [variable.name, variable.value])) as Record<string, any>
                 const captured = this.huntingReturns.update(id, count, time, { return_: String(finalValues.return_ || ''), loot_: String(finalValues.loot_ || ''), decay_: String(finalValues.decay_ || '') })
                 layoutVariables = layoutVariables.map(variable => Object.prototype.hasOwnProperty.call(captured, variable.name) ? { ...variable, value: captured[variable.name as keyof typeof captured] } : variable)

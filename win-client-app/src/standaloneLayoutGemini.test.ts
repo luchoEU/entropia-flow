@@ -661,7 +661,7 @@ it('exposes live variables only on request and redacts tool results for both pro
             // ============================================================================
             // ACT
             // ============================================================================
-            await createLayoutGenerator('key', 'model', '', undefined, sources, provider)({ name: 'Current', author: '', lastModified: 0 }, [], 'Inspect current variable values', new AbortController().signal, 'current');
+            await createLayoutGenerator('key', 'model', '', undefined, sources, provider)({ name: 'Current', author: '', lastModified: 0 }, [], provider === 'gemini' ? 'What is my DPP now?' : 'Read these values', new AbortController().signal, 'current');
         }
         const { redactOverlayData } = await import('../../chrome-extension/src/view/services/geminiService');
         const redacted = redactOverlayData({ type: 'overlay_variables', layoutId: 'current', overlayId: 'one', values: [{ value: 'private-value' }] });
@@ -722,5 +722,27 @@ it('makes the specification template available to both standalone providers', as
         expect(exchanges[1][0].tools.map((tool: any) => tool.name)).toContain('get_layout_specification_template');
         expect(JSON.stringify(exchanges[0][1])).toContain('Acceptance criteria');
         expect(JSON.stringify(exchanges[1][1])).toContain('Acceptance criteria');
+    } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+});
+
+it('allows a contextual request to read the discussed DPP', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+    (globalThis as any).Neutralino = { storage: { setData: async () => {}, getData: async () => { throw { code: 'NE_ST_NOSTKEX' }; } } };
+    const inspections: string[][] = [];
+    const sources: any = { stream: async () => ({ layouts: {} }), designs: async () => ({ systems: {}, histories: {} }), variables: async () => '', liveVariables: async (_id: string, _overlay: string, names: string[]) => { inspections.push(names); return { type: 'overlay_variables', values: [{ name: 'dpp', value: '2.71' }] }; } };
+    let calls = 0;
+    globalThis.fetch = (async () => Response.json(++calls === 1 ? { status: 'completed', output: [{ type: 'function_call', call_id: 'one', name: 'get_overlay_variables', arguments: '{"layoutId":"current","names":["dpp"]}' }] } : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"explanation":"2.71"}' }] }] })) as typeof fetch;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await createLayoutGenerator('key', 'model', '', undefined, sources, 'openai')({ name: 'Current', author: '', lastModified: 0 }, [{ role: 'assistant', text: 'The DPP is available in the overlay.' }, { role: 'user', text: 'Can you read it?' }] as any, 'Can you read it?', new AbortController().signal, 'current');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inspections).toEqual([['dpp']]);
     } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
 });

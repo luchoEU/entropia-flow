@@ -55,7 +55,8 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(atSnapshot.dpp).toBe('2.00')
+        expect(atSnapshot.snapshotDPP).toBe('2.00')
+        expect(atSnapshot.dpp).toBe('2.80')
         expect(noKill.dpp).toBe('2.80')
     })
     it('saves and cancels the rendered fixed-DPP editor with its keyboard controls', () => {
@@ -343,4 +344,32 @@ describe('hunting history aggregation', () => {
             for (const key of preserved) expect(newValues[key]).toEqual(oldValues[key])
         }
     })
+})
+
+it('retains automatic DPP through an ongoing kill and updates on a later safe refresh', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const empty = { history: [] }
+    const context: any = { huntingAutomaticDPP: '2.71', huntingDPPSnapshot: '10', currentInventory: { snapshotTime: 20 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 10, quantity: 10 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 4100, history: [{ time: 15, value: 100 }, { time: 5, value: 4000 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }] }, killsStats: { history: [{ time: 5 }] } } } }
+    const calculate = (data: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, data).map(entry => [entry.name, entry.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const ongoing = calculate(context)
+    const copy = Object.fromEntries(executeLayoutJavaScript('// Editable Hunting copy\n' + huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value])) as any
+    const missOnly = calculate({ ...context, gameLogStats: { statistics: { ...context.gameLogStats.statistics, damageInflicted: { total: 4000, history: [{ time: 5, value: 4000 }] }, targetDodgedAttack: { history: [{ time: 15, value: 1 }] } } } })
+    const afterKill = calculate({ ...context, ...ongoing.__stateUpdates, gameLogStats: { statistics: { ...context.gameLogStats.statistics, killsStats: { history: [{ time: 18 }, { time: 5 }] } } } })
+    const refreshed = calculate({ ...context, ...ongoing.__stateUpdates, currentInventory: { snapshotTime: 30 }, gameLogStats: { statistics: { ...context.gameLogStats.statistics, killsStats: { history: [{ time: 18 }, { time: 5 }] } } } })
+    const reset = calculate({ ...context, ...refreshed.__stateUpdates, currentInventory: { snapshotTime: 40 }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty } } })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(ongoing.dpp).toBe('2.71')
+    expect(ongoing.__stateUpdates).toEqual({ huntingDPPSnapshot: '20', huntingAutomaticDPP: '2.71' })
+    expect(copy.__stateUpdates).toEqual(ongoing.__stateUpdates)
+    expect(missOnly.dpp).toBe('2.71')
+    expect(afterKill.dpp).toBe('2.71')
+    expect(refreshed.dpp).toBe('2.73')
+    expect(reset.dpp).toBe('2.73')
 })
