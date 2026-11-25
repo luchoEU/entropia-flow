@@ -3,6 +3,7 @@ import { clientDataPaths } from './clientDataPaths';
 type SharedStorageFiles = {
     readFile(path: string): Promise<string>;
     writeFile(path: string, data: string): Promise<unknown>;
+    move(source: string, destination: string): Promise<unknown>;
     remove(path: string): Promise<unknown>;
     getStats(path: string): Promise<unknown>;
     readDirectory(path: string): Promise<{ entry: string; type: string }[]>;
@@ -39,7 +40,31 @@ export function createWindowsSharedStorage(directory: () => Promise<string>, fs:
         },
         setData: async (key: string, data: string | null) => {
             if (data === null) return remove(key);
-            await fs.writeFile(await pathFor(key), data);
+            const path = await pathFor(key);
+            // Rename a unique sibling so other windows never read a partial write.
+            const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+            let replacing = false;
+            try {
+                await fs.writeFile(temporary, data);
+                replacing = true;
+                await fs.move(temporary, path);
+            } catch (error) {
+                let exists = true;
+                try {
+                    try { await fs.getStats(temporary); } catch (statError) { if (missing(statError)) exists = false; else throw statError; }
+                    if (exists) try { await fs.remove(temporary); } catch (removeError) { if (!missing(removeError)) throw removeError; }
+                } catch (cleanupError) {
+                    const failure = new Error(`Storage write failed and its temporary file could not be removed: ${String(cleanupError)}`) as Error & { cause?: unknown };
+                    failure.cause = error;
+                    throw failure;
+                }
+                if (replacing && !exists) {
+                    const failure = new Error('Storage replacement outcome is unknown.') as Error & { cause?: unknown };
+                    failure.cause = error;
+                    throw failure;
+                }
+                throw error;
+            }
         },
         removeData: remove,
         getKeys,

@@ -2,6 +2,8 @@ import { createInitialStreamState, inheritBuiltinLayoutSpecifications, resetLega
 import { exportToSavedLayout, savedToExportLayout, savedToRenderLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript, executeDirectJavaScript } from '../background/client/formulaJavaScript'
+import Interpreter from 'js-interpreter'
+import { serialize, deserialize } from 'v8'
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
@@ -472,24 +474,107 @@ describe('default stream layouts', () => {
         expect(dynamic).toEqual([{ name: 'result', value: 7 }])
         expect(unusedReads).toBeGreaterThan(0)
     })
-    it('does not copy unrelated inputs into the bundled hunting calculation', () => {
+    it('preserves dynamic global lookup, reflection, assignment, and deletion with deferred inputs', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        let unusedReads = 0
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const context = { selected: 'target', target: { value: 7 }, unrelated: 10 }
+        const formula = "var first = window[selected].value; var keys = Object.keys(window); var descriptor = Object.getOwnPropertyDescriptor(window, 'target'); window.target = { value: 9 }; var second = target.value; delete window.target; return { first: first, second: second, hasTarget: keys.indexOf('target') >= 0, described: descriptor.value.value, removed: typeof target };"
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const result = Object.fromEntries(executeLayoutJavaScript(formula, context, undefined, undefined, true, true).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+            expect(result).toEqual({ first: 7, second: 9, hasTarget: true, described: 7, removed: 'undefined' })
+            expect(context.target.value).toBe(7)
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    it('preserves accessor evaluation order for dynamic global inputs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        let sequence = 0
+        const context = { get first() { return ++sequence }, get second() { return ++sequence } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const result = Object.fromEntries(executeLayoutJavaScript("return { values: [window['second'], window['first']] };", context, undefined, undefined, true, true).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+            expect(result.values).toEqual([2, 1])
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    it('preserves nested accessor effects before dynamically reading another input', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        let sequence = 0
+        const context = { first: { get value() { return ++sequence } }, second: { get value() { return ++sequence } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const result = Object.fromEntries(executeLayoutJavaScript("return { values: [window['second'].value, window['first'].value] };", context, undefined, undefined, true, true).map(item => [item.name, item.value]))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.values).toEqual([2, 1])
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    it('preserves eager conversion for untrusted proxy inputs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        let enumerations = 0
+        const input = new Proxy({ value: 7 }, { ownKeys(target) { enumerations++; return Reflect.ownKeys(target) } })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const result = Object.fromEntries(executeLayoutJavaScript('return { value: window.input.value };', { input }).map(item => [item.name, item.value]))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.value).toBe(7)
+            expect(enumerations).toBe(1)
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    it('does not convert unrelated inputs into the bundled hunting interpreter', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
         const empty = { history: [] }
-        const context = { currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty } }, get unrelatedPayload() { unusedReads++; return [1, 2, 3] } }
+        const unrelatedPayload = [1, 2, 3]
+        const context = { currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty } }, unrelatedPayload }
+        const conversion = jest.spyOn((Interpreter as any).prototype, 'nativeToPseudo')
 
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = executeLayoutJavaScript(createInitialStreamState().layouts['entropiaflow.hunt'].formulaJavaScript!, context)
+        try {
+            const result = executeLayoutJavaScript(createInitialStreamState().layouts['entropiaflow.hunt'].formulaJavaScript!, context, undefined, undefined, true, true)
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result.find(value => value.name === 'huntingAvailable')?.value).toBe(true)
-        expect(unusedReads).toBe(0)
+            expect(result.find(value => value.name === 'huntingAvailable')?.value).toBe(true)
+            expect(conversion.mock.calls.some(([value]) => value === unrelatedPayload)).toBe(false)
+        } finally { conversion.mockRestore(); if (!originalClone) delete (globalThis as any).structuredClone }
     })
     it('measures context copying on the production interpreter path', () => {
         // ============================================================================

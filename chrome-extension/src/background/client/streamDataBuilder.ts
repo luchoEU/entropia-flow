@@ -16,10 +16,9 @@ import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { DEFAULT_CRAFTER_STATUS_MODULE, DEFAULT_OVERLAY_APPEARANCE_MODULE, initialSharedModules } from "../../stream/defaultFormulaModules";
-import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
+import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSyntax, isPlainInterpreterContext } from "./formulaJavaScript";
 import { isAuditedDirectLayout, isInventoryPreservingCustomLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
 import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, areDirectModulesAudited, evaluateSharedModulesAsync, legacyDerivedBindings, legacyOutputValue, SharedFormulaCache } from "./sharedFormulaModules";
-import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import receivedDamageLayout from '../../view/application/helpers/layout/received-damage.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
 import { usesCommonVariables } from '../../stream/data';
@@ -28,7 +27,61 @@ import { highlightOverviewCode, overviewRows, legacyModuleReferences, type Overv
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage';
 import { gameLogStatsKeys } from './gameLogData';
 import { compactCopy } from '../../stream/compactCopy';
-import { HuntingReturnLatch } from '../../stream/hunterSessionReset';
+
+const MAX_REFRESH_FINGERPRINT_OBJECTS = 5000
+const MAX_REFRESH_FINGERPRINT_VALUES = 50000
+const MAX_REFRESH_FINGERPRINT_CHARACTERS = 4_000_000
+
+/** Fingerprint plain input graphs, including undefined values and shared references. */
+function refreshInputFingerprint(value: unknown): string | undefined {
+    if (typeof structuredClone !== 'function') return undefined
+    const references = new Map<object, number>()
+    let values = 0, characters = 0
+    const encode = (item: any): any => {
+        if (++values > MAX_REFRESH_FINGERPRINT_VALUES) throw new Error('Refresh input is too large to fingerprint')
+        if (item === undefined) return ['undefined']
+        if (typeof item === 'string') {
+            characters += item.length
+            if (characters > MAX_REFRESH_FINGERPRINT_CHARACTERS) throw new Error('Refresh input is too large to fingerprint')
+            return ['value', item]
+        }
+        if (item === null || typeof item === 'boolean') return ['value', item]
+        if (typeof item === 'number' && Number.isFinite(item) && !Object.is(item, -0)) return ['value', item]
+        if (typeof item !== 'object') throw new Error('Unsupported refresh input')
+        const previous = references.get(item)
+        if (previous !== undefined) return ['reference', previous]
+        if (references.size >= MAX_REFRESH_FINGERPRINT_OBJECTS) throw new Error('Refresh input is too large to fingerprint')
+        const array = Array.isArray(item), prototype = Object.getPrototypeOf(item)
+        if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) throw new Error('Unsupported refresh input')
+        if (Object.getOwnPropertySymbols(item).length) throw new Error('Unsupported refresh input')
+        let propertyCount = 0
+        for (const name in item) {
+            if (!Object.prototype.hasOwnProperty.call(item, name)) throw new Error('Unsupported refresh input')
+            if (++propertyCount + values > MAX_REFRESH_FINGERPRINT_VALUES) throw new Error('Refresh input is too large to fingerprint')
+        }
+        const id = references.size
+        references.set(item, id)
+        const descriptors = Object.getOwnPropertyDescriptors(item)
+        const names = Object.keys(descriptors)
+        if (array && (names.length !== item.length + 1 || !names.includes('length'))) throw new Error('Unsupported refresh input')
+        const entries: [string, any][] = []
+        for (const name of names) {
+            if (array && name === 'length') continue
+            characters += name.length
+            if (characters > MAX_REFRESH_FINGERPRINT_CHARACTERS) throw new Error('Refresh input is too large to fingerprint')
+            if (array && (!/^(0|[1-9]\d*)$/.test(name) || Number(name) >= item.length)) throw new Error('Unsupported refresh input')
+            const descriptor = descriptors[name]
+            if (!descriptor.enumerable || !('value' in descriptor)) throw new Error('Unsupported refresh input')
+            entries.push([name, encode(descriptor.value)])
+        }
+        return [array ? 'array' : prototype === null ? 'null-object' : 'object', id, entries]
+    }
+    try {
+        const encoded = encode(value)
+        structuredClone(value) // Reject proxies, which cannot be safely fingerprinted.
+        return JSON.stringify(encoded)
+    } catch { return undefined }
+}
 
 // Fingerprint the audited bundled formula; changed formulas retain full snapshots.
 // The matching fixture in streamDataBuilder.test.ts detects changes to the bundle.
@@ -145,7 +198,6 @@ interface IApiStorage {
 }
 
 class StreamDataBuilder {
-    private readonly huntingReturns = new HuntingReturnLatch()
     private _connectedClientLayouts: NonNullable<IApiStorage['clientLayoutNavigation']> = []
     public setClientLayoutPlatform(platform: unknown): void {
         const scanner = { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
@@ -1080,7 +1132,7 @@ class StreamDataBuilder {
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
         const snapshotProjections = new Map<string, { entries: [string, any][]; value: Record<string, any> }>()
-        const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
+        const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[]; optedIn?: boolean }>()
         let sliceStarted = performance.now()
         let layoutIndex = 0
         const work: [string, StreamSavedLayout, string][] = Object.entries(layouts).map(([id, layout]) => [id, layout, id]);
@@ -1238,9 +1290,11 @@ class StreamDataBuilder {
             const layoutStarted = performance.now()
             const source = layout.formulaJavaScript ?? ''
             const shareable = this.trustedPlainContext && id !== validatingId && !failedDependency &&
-                (source === huntingLayout.formulaJavaScript || hasCacheableFormulaSyntax(source))
-            const key = shareable ? dataSnapshot([state, appearanceRoots.includes('overlayBackgroundType') || dynamicGlobals ? layout.backgroundType ?? null : null, [...scopedModuleIds].map(id => overlayOutputs[id]), namespaceConflict]) : undefined
-            const previous = key === undefined ? undefined : refreshResults.get(definitionId)
+                hasCacheableFormulaSyntax(source)
+            let key = shareable ? dataSnapshot([state, appearanceRoots.includes('overlayBackgroundType') || dynamicGlobals ? layout.backgroundType ?? null : null, [...scopedModuleIds].map(id => overlayOutputs[id]), namespaceConflict]) : undefined
+            const candidate = refreshResults.get(definitionId)
+            if (candidate?.optedIn && this.trustedPlainContext && !this.directEvaluation && !failedDependency && !validatingId) key = refreshInputFingerprint(backComputed)
+            const previous = key === undefined ? undefined : candidate
             let reused: StreamStateVariable[] | undefined
             if (previous && previous.key === key) {
                 try { reused = structuredClone(previous.variables) } catch { /* Recalculate values that cannot be cloned. */ }
@@ -1248,6 +1302,9 @@ class StreamDataBuilder {
             let layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${overlayErrors[failedDependency] ?? 'module is missing'}` }]
                 : reused ?? await this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal);
+            const initialVariables = layoutVariables
+            const optedIn = initialVariables.some(variable => variable.name === '__reuseWithinRefresh' && variable.value === true)
+            layoutVariables = layoutVariables.filter(variable => variable.name !== '__reuseWithinRefresh')
             // Evaluate state requests to a fixed point before making any durable write.
             // Previews and validation never own an overlay and cannot write state.
             const overlayId = id.startsWith('overlay:') ? id.slice(8) : undefined;
@@ -1258,7 +1315,8 @@ class StreamDataBuilder {
             for (let pass = 0; ; pass++) {
                 const request = layoutVariables.find(variable => variable.name === '__stateUpdates');
                 layoutVariables = layoutVariables.filter(variable => variable.name !== '__stateUpdates');
-                if (!request || layoutVariables.some(variable => variable.name === '!error')) break;
+                if (layoutVariables.some(variable => variable.name === '!error')) { stateChanged = false; break; }
+                if (!request) break;
                 const updates = request.value;
                 if (!updates || typeof updates !== 'object' || Array.isArray(updates) || Object.entries(updates).some(([name, value]) => !name || name === '__proto__' || name === 'constructor' || name === 'prototype' || (typeof value !== 'string' && value !== null))) {
                     layoutVariables = [{ name: '!error', value: 'Invalid layout state updates: expected an object of string or null values.' }];
@@ -1276,6 +1334,7 @@ class StreamDataBuilder {
                 nextState = { ...nextState, ...Object.fromEntries(changed) };
                 stateChanged = true;
                 layoutVariables = await this.getLayoutVariables({ ...backComputed, ...nextState }, layout, undefined, currentIndex, signal);
+                layoutVariables = layoutVariables.filter(variable => variable.name !== '__reuseWithinRefresh');
             }
             if (stateChanged && overlayId && originalOverlay) {
                 try {
@@ -1302,19 +1361,10 @@ class StreamDataBuilder {
                 }
             }
             if (reused) try { this.timing?.('layout.reuse', 0) } catch { /* Optional diagnostics. */ }
-            if (!reused && key !== undefined && !layoutVariables.some(variable => variable.name === '!error')) {
-                try { refreshResults.set(definitionId, { key, variables: structuredClone(layoutVariables) }) } catch { /* Recalculate values that cannot be cloned. */ }
-            }
-            if (source === huntingLayout.formulaJavaScript && !layoutVariables.some(variable => variable.name === '!error')) {
-                const values = Object.fromEntries(layoutVariables.map(variable => [variable.name, variable.value])) as Record<string, any>
-                const kills = (layoutInputs.gameLogStats as any)?.statistics?.killsStats
-                const time = typeof values.lastKillTime === 'number' ? values.lastKillTime : 0
-                const count = typeof kills?.count === 'number' ? kills.count : typeof kills?.total === 'number' ? kills.total : time > 0 ? 1 : 0
-                // Clear the previous session before selecting its new DPP.
-                if (count <= 0 || time <= 0) this.huntingReturns.update(id, count, time, { return_: '', loot_: '', decay_: '' })
-                const finalValues = Object.fromEntries(layoutVariables.map(variable => [variable.name, variable.value])) as Record<string, any>
-                const captured = this.huntingReturns.update(id, count, time, { return_: String(finalValues.return_ || ''), loot_: String(finalValues.loot_ || ''), decay_: String(finalValues.decay_ || '') })
-                layoutVariables = layoutVariables.map(variable => Object.prototype.hasOwnProperty.call(captured, variable.name) ? { ...variable, value: captured[variable.name as keyof typeof captured] } : variable)
+            if (!reused && !layoutVariables.some(variable => variable.name === '!error')) {
+                const optedInKey = optedIn && this.trustedPlainContext && !this.directEvaluation && !failedDependency && !validatingId ? refreshInputFingerprint(backComputed) : undefined
+                const resultKey = optedIn ? optedInKey : key
+                if (resultKey !== undefined) try { refreshResults.set(definitionId, { key: resultKey, variables: structuredClone(optedInKey === undefined ? layoutVariables : initialVariables), optedIn: optedInKey !== undefined }) } catch { /* Recalculate values that cannot be cloned. */ }
             }
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
@@ -1442,10 +1492,10 @@ class StreamDataBuilder {
     private async getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number, index = 0, signal = this.signal): Promise<StreamStateVariable[]> {
         const jsCode = layout?.formulaJavaScript;
         if (!jsCode?.trim()) return [];
-        if (!isAuditedDirectLayout(jsCode) && this.apiStorage.cacheSafeLayoutSources?.includes(jsCode) !== true && !isInventoryPreservingCustomLayout(jsCode)) this._inventoryOwnership?.markExposed()
-    
         try {
             this.throwIfCancelled(signal)
+            if (this._inventoryOwnership && !isAuditedDirectLayout(jsCode) && this.apiStorage.cacheSafeLayoutSources?.includes(jsCode) !== true && !isInventoryPreservingCustomLayout(jsCode) &&
+                (this.directEvaluation || !this.trustedPlainContext || !isPlainInterpreterContext(context))) this._inventoryOwnership.markExposed()
             context = isolateLayoutSourceContext(context, jsCode)
             if (this.directEvaluation) {
                 const started = performance.now()
@@ -1461,7 +1511,7 @@ class StreamDataBuilder {
                 try { this.timing?.(`layout.${index}.${native === undefined ? 'fallback' : 'native'}`, performance.now() - nativeStarted) } catch { /* Diagnostics are optional. */ }
                 if (native !== undefined) return native;
             }
-            return executeLayoutJavaScript(jsCode, context, maxSteps, this.timing ? (stage, duration) => this.timing?.(`layout.${index}.${stage}`, duration) : undefined, Date.now() < this.profileLayoutFunctionsUntil)
+            return executeLayoutJavaScript(jsCode, context, maxSteps, this.timing ? (stage, duration) => this.timing?.(`layout.${index}.${stage}`, duration) : undefined, Date.now() < this.profileLayoutFunctionsUntil, this.trustedPlainContext)
         } catch (e) {
             if (e?.name === 'AbortError') throw e;
             return [{ name: '!error', value: e.message }];

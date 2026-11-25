@@ -1,27 +1,4 @@
-import { HunterSessionReset, HuntingReturnLatch, selectInventorySessionStart } from './hunterSessionReset'
-
-it('holds each hunting return until a kill and clears it on reset', () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const latch = new HuntingReturnLatch()
-    const first = { return_: '75.00%', loot_: '15.00', decay_: '20.00' }
-    const changed = { return_: '90.00%', loot_: '18.00', decay_: '20.00' }
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const initial = latch.update('one', 1, 10, first)
-    const refresh = latch.update('one', 1, 10, changed)
-    const next = latch.update('one', 2, 20, changed)
-    const reset = latch.update('one', 0, 0, first)
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect(initial).toEqual(first)
-    expect(refresh).toEqual(first)
-    expect(next).toEqual(changed)
-    expect(reset).toEqual({ return_: '', loot_: '', decay_: '' })
-})
+import { HunterSessionReset, selectInventorySessionStart } from './hunterSessionReset'
 
 it('selects only a valid recorded inventory snapshot without resetting the log', async () => {
     // ============================================================================

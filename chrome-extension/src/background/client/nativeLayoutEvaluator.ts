@@ -1,7 +1,6 @@
 import * as Babel from '@babel/standalone'
 import type { StreamStateVariable } from '../../stream/data'
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'
-import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import globalsLayout from '../../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import skillsLayout from '../../view/application/helpers/layout/skills.entropiaflow.layout.json'
 import lootLayout from '../../view/application/helpers/layout/loot.entropiaflow.layout.json'
@@ -16,7 +15,7 @@ import crafterLayout from '../../view/application/helpers/layout/crafter-bluepri
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 
 type NativeOptions = { signal?: AbortSignal; timeoutMs?: number }
-const auditedBuiltinLayouts = [huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
+const auditedBuiltinLayouts = [globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
 // These formulas preserve the tracked input objects, but are not necessarily
 // eligible for the separate native layout evaluator below.
 const cacheSafeBuiltinLayouts = [STANDARD_CHOOSER_FORMULA, historyLayout.formulaJavaScript, crafterLayout.formulaJavaScript]
@@ -100,7 +99,6 @@ export async function tryEvaluateNativeModule(code: string, context: Record<stri
 }
 const intrinsicNames = new Set(['undefined', 'NaN', 'Infinity', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Math', 'JSON', 'Date', 'RegExp', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'parseInt', 'parseFloat', 'isFinite', 'isNaN', 'encodeURI', 'decodeURI', 'encodeURIComponent', 'decodeURIComponent'])
 const builtinOptionalInputs = new Map<string, Set<string>>([
-    [huntingLayout.formulaJavaScript, new Set(['inventorySettings', 'huntingFixedDPP', 'huntingDPPEditing', 'huntingDPPDraft', 'huntingAutomaticDPP', 'huntingDPPSnapshot'])],
     [globalsLayout.formulaJavaScript, new Set(['gameLogEvents', 'accountStatus', 'pinnedName', 'viewMode'])],
     [skillsLayout.formulaJavaScript, new Set(['gameLogSummary', 'sortKey', 'sortOrder', 'precision', 'percentPrecision'])],
     [lootLayout.formulaJavaScript, new Set(['gameLogSummary', 'lootMode', 'lootView'])],

@@ -1,20 +1,3 @@
-/** Hold each overlay's return and tooltip until a new kill or session reset. */
-export class HuntingReturnLatch {
-    private readonly entries = new Map<string, { count: number; time: number; values: { return_: string; loot_: string; decay_: string } }>()
-    update(id: string, count: number, time: number, values: { return_: string; loot_: string; decay_: string }) {
-        if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(time) || time <= 0) {
-            this.entries.delete(id)
-            return { return_: '', loot_: '', decay_: '' }
-        }
-        const previous = this.entries.get(id)
-        if (!previous || previous.count !== count || previous.time !== time) {
-            this.entries.set(id, { count, time, values: { ...values } })
-            return values
-        }
-        return previous.values
-    }
-}
-
 /** Select a recorded inventory baseline without resetting the game log. */
 export async function selectInventorySessionStart(value: unknown, history: () => Promise<any[]>, setBaseline: (value: number) => Promise<void>, refresh: () => Promise<void>): Promise<void> {
     if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new Error('Invalid inventory snapshot timestamp');

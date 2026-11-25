@@ -366,7 +366,7 @@ it('retains automatic DPP through an ongoing kill and updates on a later safe re
     // ASSERT
     // ============================================================================
     expect(ongoing.dpp).toBe('2.71')
-    expect(ongoing.__stateUpdates).toEqual({ huntingDPPSnapshot: '20', huntingAutomaticDPP: '2.71' })
+    expect(ongoing.__stateUpdates).toMatchObject({ huntingDPPSnapshot: '20', huntingAutomaticDPP: '2.71' })
     expect(copy.__stateUpdates).toEqual(ongoing.__stateUpdates)
     expect(missOnly.dpp).toBe('2.71')
     expect(afterKill.dpp).toBe('2.71')

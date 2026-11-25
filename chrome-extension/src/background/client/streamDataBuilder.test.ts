@@ -2200,7 +2200,7 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         expect(calculate).toHaveBeenCalledTimes(2)
     })
-    test('shares the bundled hunting calculation with an equivalent overlay', async () => {
+    test('shares opted-in bundled calculations between overlays with matching inputs', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -2220,6 +2220,7 @@ describe('stream data builder temporal refresh', () => {
         await builder.updateState('stream')
         builder.trustedPlainContext = true
         await builder.registerOverlay('first', 'entropiaflow.hunt')
+        await builder.registerOverlay('second', 'entropiaflow.hunt')
         const calculate = jest.spyOn(builder as any, 'getLayoutVariables')
 
         // ============================================================================
@@ -2230,8 +2231,9 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(calculate).toHaveBeenCalledTimes(1)
+        expect(calculate).toHaveBeenCalledTimes(2)
         expect(renderData.layoutData['overlay:first'].dps).toBe(renderData.layoutData['entropiaflow.hunt'].dps)
+        expect(renderData.layoutData['overlay:second'].dps).toBe(renderData.layoutData['overlay:first'].dps)
         if (!originalClone) delete (globalThis as any).structuredClone
     })
     test('publishes the duration of the completed variable refresh', async () => {
@@ -5131,13 +5133,13 @@ test('renders independent Crafter filters for two overlay instances', async () =
     expect(second.crafterRows.map((row: any) => row.name)).toEqual(['Oil Blueprint'])
 })
 
-test('holds hunting return and its tooltip across refreshes until the next kill', async () => {
+test.each([false, true])('holds hunting return and its tooltip across refreshes until the next kill (edited: %s)', async edited => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
     const api = new MockApiStorage() as any
     api.saveOverlay = async () => {}
-    api.loadStreamMock.mockResolvedValue({ usedLayouts: ['hunt'], layouts: { hunt: huntLayout }, modules: [
+    api.loadStreamMock.mockResolvedValue({ usedLayouts: ['hunt'], layouts: { hunt: edited ? { ...huntLayout, formulaJavaScript: '// Edited copy\n' + huntLayout.formulaJavaScript } : huntLayout }, modules: [
         { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = huntingDelta; var huntingDeltaWithMarkup = huntingDelta;' }, ...huntingDependencies,
     ] } as any)
     const builder = new StreamDataBuilder(api) as any
@@ -5168,6 +5170,8 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     const refreshed = await calculate()
     kills = [{ time: 25, value: 1 }, ...kills]
     const next = await calculate()
+    kills = []
+    const reset = await calculate()
     // ============================================================================
     // ASSERT
     // ============================================================================
@@ -5180,6 +5184,7 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     expect(refreshed.dpp).toBe('1.87')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
     expect(next.return_).toBe('28.59%')
+    expect(reset.return_).toBe('')
 })
 
 test('publishes the selected layout specification to its Definition overlay', async () => {
@@ -5382,4 +5387,258 @@ test('preserves a newer user state change while a calculation write is pending',
     // ============================================================================
     expect(saved.get('one').state.answer).toBe('user')
     expect(builder.overviewOverlayState('one', 'demo')?.answer).toBe('user')
+})
+
+test.each([false, true])('applies opted-in state independently in isolated and direct execution (direct: %s)', async direct => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const api = new MockApiStorage() as any
+    const saved = new Map<string, any>()
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { value: 4, __reuseWithinRefresh: true, __stateUpdates: { saved: 'yes' } };" } }, modules: [] })
+    api.saveOverlay = async (id: string, value: any) => { saved.set(id, JSON.parse(JSON.stringify(value))) }
+    const builder = new StreamDataBuilder(api) as any
+    builder.directEvaluation = direct
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    builder.trustedPlainContext = true
+    await builder.registerOverlay('one', 'demo')
+    await builder.registerOverlay('two', 'demo')
+    const calculate = jest.spyOn(builder, 'getLayoutVariables')
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.get('one').state.saved).toBe('yes')
+        expect(saved.get('two').state.saved).toBe('yes')
+        // The definition has a different background input; direct execution never reuses results.
+        expect(calculate).toHaveBeenCalledTimes(direct ? 5 : 4)
+        expect(published.layoutData['overlay:one'].__reuseWithinRefresh).toBeUndefined()
+    } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+})
+
+test('does not reuse an opted-in result when an input contains an accessor', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: input.value, __reuseWithinRefresh: true };' } }, modules: [] })
+    api.saveOverlay = async () => {}
+    let reads = 0
+    const input = { get value() { return ++reads } }
+    const builder = new StreamDataBuilder(api) as any
+    builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'input', value: input }] })
+    await builder.updateState('stream')
+    builder.trustedPlainContext = true
+    await builder.registerOverlay('one', 'demo')
+    await builder.registerOverlay('two', 'demo')
+    const calculate = jest.spyOn(builder, 'getLayoutVariables')
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calculate).toHaveBeenCalledTimes(3)
+        expect(result.renderData.layoutData['overlay:one'].value).not.toBe(result.renderData.layoutData['overlay:two'].value)
+    } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+})
+
+test('does not share opted-in results across different overlay inputs', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { value: typeof label === 'string' ? label : 'missing', __reuseWithinRefresh: true };" } }, modules: [] })
+    api.saveOverlay = async () => {}
+    const builder = new StreamDataBuilder(api) as any
+    await builder.updateState('stream')
+    builder.trustedPlainContext = true
+    await builder.registerOverlay('one', 'demo', { label: 'first' })
+    await builder.registerOverlay('two', 'demo', { label: 'second' })
+    const calculate = jest.spyOn(builder, 'getLayoutVariables')
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calculate).toHaveBeenCalledTimes(3)
+        expect(result.renderData.layoutData['overlay:one'].value).toBe('first')
+        expect(result.renderData.layoutData['overlay:two'].value).toBe('second')
+    } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+})
+
+test('distinguishes shared references when reusing opted-in overlay calculations', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { same: typeof input === 'object' && input.a === input.b, __reuseWithinRefresh: true };" } }, modules: [] })
+    api.saveOverlay = async () => {}
+    const builder = new StreamDataBuilder(api) as any
+    await builder.updateState('stream')
+    builder.trustedPlainContext = true
+    const shared = { value: 1 }
+    await builder.registerOverlay('one', 'demo', { input: { a: shared, b: shared } })
+    await builder.registerOverlay('two', 'demo', { input: { a: { value: 1 }, b: { value: 1 } } })
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.layoutData['overlay:one'].same).toBe(true)
+        expect(result.renderData.layoutData['overlay:two'].same).toBe(false)
+    } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+})
+
+test('does not persist a calculated state update if recalculation fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "if (typeof saved === 'string') throw new Error('recalculation failed'); return { __stateUpdates: { saved: 'yes' } };" } }, modules: [] })
+    api.saveOverlay = jest.fn(async () => {})
+    const builder = new StreamDataBuilder(api) as any
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    await builder.registerOverlay('one', 'demo')
+    api.saveOverlay.mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.tick()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(String(published.layoutData['overlay:one']['!error'])).toContain('recalculation failed')
+    expect(api.saveOverlay).not.toHaveBeenCalled()
+    expect(builder.overviewOverlayState('one', 'demo').saved).toBeUndefined()
+})
+
+test('retains inventory ownership only for isolated verified plain layout inputs', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    const markExposed = jest.fn()
+    builder._inventoryOwnership = { isSafe: () => true, markExposed }
+    builder.trustedPlainContext = true
+    const layout = { name: 'Custom', formulaJavaScript: 'return { result: input.value };' }
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const input = { value: 1 }
+        const plain = await builder.getLayoutVariables({ input }, layout)
+        const changed = await builder.getLayoutVariables({ input }, { ...layout, formulaJavaScript: 'input.value = 9; return { result: input.value };' })
+        const afterPlain = markExposed.mock.calls.length
+        await builder.getLayoutVariables({ input: { get value() { return 2 } } }, layout)
+        const afterAccessor = markExposed.mock.calls.length
+        await builder.getLayoutVariables({ input: { value: 2 }, unusual: () => 0 }, layout)
+        const afterFunction = markExposed.mock.calls.length
+        await builder.getLayoutVariables({ input: new Proxy({ value: 2 }, {}) }, layout)
+        const afterProxy = markExposed.mock.calls.length
+        builder.directEvaluation = true
+        await builder.getLayoutVariables({ input: { value: 3 } }, layout)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(plain).toEqual([{ name: 'result', value: 1 }])
+        expect(changed).toEqual([{ name: 'result', value: 9 }])
+        expect(input.value).toBe(1)
+        expect(afterPlain).toBe(0)
+        expect(afterAccessor).toBe(1)
+        expect(afterFunction).toBe(2)
+        expect(afterProxy).toBe(3)
+        expect(markExposed).toHaveBeenCalledTimes(4)
+    } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+})
+
+test.each([
+    ['objects', () => Array.from({ length: 5001 }, (_, value) => ({ value })), 5001],
+    ['scalar array', () => Array.from({ length: 50001 }, () => 0), 50001],
+    ['text', () => 'x'.repeat(4_000_001), 4_000_001],
+] as [string, () => unknown, number][])('does not reuse opted-in calculations when %s exceed fingerprint limits', async (_kind, makeInput, expected) => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const api = new MockApiStorage() as any
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { count: input.length, __reuseWithinRefresh: true };' } }, modules: [] })
+    api.saveOverlay = async () => {}
+    const input = makeInput()
+    const builder = new StreamDataBuilder(api) as any
+    builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'input', value: input }] })
+    await builder.updateState('stream')
+    builder.trustedPlainContext = true
+    await builder.registerOverlay('one', 'demo')
+    await builder.registerOverlay('two', 'demo')
+    const calculate = jest.spyOn(builder, 'getLayoutVariables')
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calculate).toHaveBeenCalledTimes(3)
+        expect(result.renderData.layoutData['overlay:one'].count).toBe(expected)
+        expect(result.renderData.layoutData['overlay:two'].count).toBe(expected)
+    } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+})
+
+test('does not revoke inventory ownership for a cancelled layout calculation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    const markExposed = jest.fn()
+    builder._inventoryOwnership = { isSafe: () => true, markExposed }
+    builder.trustedPlainContext = true
+    const controller = new AbortController()
+    controller.abort()
+    const layout = { name: 'Custom', formulaJavaScript: 'return { result: input.value };' }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = builder.getLayoutVariables({ input: { get value() { return 1 } } }, layout, undefined, 0, controller.signal)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    expect(markExposed).not.toHaveBeenCalled()
 })

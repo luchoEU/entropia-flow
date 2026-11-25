@@ -3,7 +3,6 @@ import * as Babel from '@babel/standalone'
 import { StreamStateVariable } from '../../stream/data'
 import { interpreterLoadContext } from '../../stream/formulaParser'
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'
-import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import globalsLayout from '../../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import skillsLayout from '../../view/application/helpers/layout/skills.entropiaflow.layout.json'
 import lootLayout from '../../view/application/helpers/layout/loot.entropiaflow.layout.json'
@@ -78,7 +77,7 @@ export function hasCacheableFormulaSyntax(code: string): boolean {
 const dynamicAccessCache = new Map<string, boolean>()
 // These exact bundled sources use computed properties for data access, not to
 // discover globals. Modified and imported code retains the conservative fallback.
-const indexedBuiltinSources = new Set([huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript])
+const indexedBuiltinSources = new Set([globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript])
 function hasDynamicGlobalAccess(code: string): boolean {
     const cached = dynamicAccessCache.get(code)
     if (cached !== undefined) return cached
@@ -99,7 +98,60 @@ function hasDynamicGlobalAccess(code: string): boolean {
     return dynamic
 }
 
-function createInterpreter(code: string, context: Record<string, any>, initialize?: (interpreter: any, globalObject: any) => void, timing?: (stage: string, duration: number) => void, dependencySource = code, explicitLayout = false): Interpreter {
+/** Delay conversion only when doing so cannot reorder accessor or function effects. */
+export function isPlainInterpreterContext(context: Record<string, any>): boolean {
+    if (typeof structuredClone !== 'function') return false
+    const pending: unknown[] = [context], seen = new Set<object>()
+    try {
+        while (pending.length) {
+            const value = pending.pop()
+            if (value === null || value === undefined || ['string', 'number', 'boolean'].includes(typeof value)) continue
+            if (typeof value !== 'object') return false
+            const object = value as object
+            if (seen.has(object)) continue
+            seen.add(object)
+            const array = Array.isArray(object), prototype = Object.getPrototypeOf(object)
+            if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false
+            if (Object.getOwnPropertySymbols(object).length) return false
+            for (const name in object) if (!Object.prototype.hasOwnProperty.call(object, name)) return false
+            for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(object))) {
+                if (array && name === 'length') continue
+                if (!descriptor.enumerable || !('value' in descriptor)) return false
+                pending.push(descriptor.value)
+            }
+        }
+        structuredClone(context) // Proxies cannot be deferred safely.
+        return true
+    } catch { return false }
+}
+
+/** Make dynamic globals visible without copying their values until they are read. */
+function loadLazyInterpreterContext(context: Record<string, any>, interpreter: any, globalObject: any): void {
+    const properties = globalObject.properties as Record<string, any>
+    const pending = new Set<string>()
+    for (const key of Object.keys(context)) {
+        // Preserve the interpreter's existing built-in property semantics.
+        if (key in properties) interpreter.setProperty(globalObject, key, interpreter.nativeToPseudo(context[key]))
+        else {
+            interpreter.setProperty(globalObject, key, undefined)
+            pending.add(key)
+        }
+    }
+    const materialize = (key: PropertyKey) => {
+        if (typeof key !== 'string' || !pending.delete(key)) return
+        const value = interpreter.nativeToPseudo(context[key])
+        Reflect.set(properties, key, value)
+    }
+    globalObject.properties = new Proxy(properties, {
+        get(target, key, receiver) { materialize(key); return Reflect.get(target, key, receiver) },
+        getOwnPropertyDescriptor(target, key) { materialize(key); return Reflect.getOwnPropertyDescriptor(target, key) },
+        set(target, key, value) { if (typeof key === 'string') pending.delete(key); return Reflect.set(target, key, value) },
+        defineProperty(target, key, descriptor) { if (typeof key === 'string') pending.delete(key); return Reflect.defineProperty(target, key, descriptor) },
+        deleteProperty(target, key) { if (typeof key === 'string') pending.delete(key); return Reflect.deleteProperty(target, key) },
+    })
+}
+
+function createInterpreter(code: string, context: Record<string, any>, initialize?: (interpreter: any, globalObject: any) => void, timing?: (stage: string, duration: number) => void, dependencySource = code, explicitLayout = false, trustedInputs = false): Interpreter {
     const record = (stage: string, duration: number) => { try { timing?.(stage, duration) } catch { /* Optional diagnostics. */ } }
     const prepareStarted = performance.now()
     const program = getProgram(code)
@@ -119,7 +171,10 @@ function createInterpreter(code: string, context: Record<string, any>, initializ
     const result = new Interpreter(program, (interpreter: any, globalObject: any) => {
         const callbackStarted = performance.now()
         const copyingStarted = performance.now()
-        try { interpreterLoadContext(inputs)(interpreter, globalObject) }
+        try {
+            if (explicitLayout && dynamicGlobals && trustedInputs && isPlainInterpreterContext(inputs)) loadLazyInterpreterContext(inputs, interpreter, globalObject)
+            else interpreterLoadContext(inputs)(interpreter, globalObject)
+        }
         finally { record('copy', performance.now() - copyingStarted) }
         try { initialize?.(interpreter, globalObject) }
         finally { callbackTime = performance.now() - callbackStarted }
@@ -259,7 +314,7 @@ function instrumentLayout(code: string): string {
     return result
 }
 
-export function executeLayoutJavaScript(code: string, context: Record<string, any>, maxSteps?: number, timing?: (stage: string, duration: number) => void, profileFunctions = true): StreamStateVariable[] {
+export function executeLayoutJavaScript(code: string, context: Record<string, any>, maxSteps?: number, timing?: (stage: string, duration: number) => void, profileFunctions = true, trustedInputs = false): StreamStateVariable[] {
     const explicitReturn = hasLayoutReturn(code)
     if (!explicitReturn && !timing) return executeFormulaJavaScript(code, context, maxSteps)
     const stacks = new Map<number, number[]>()
@@ -269,7 +324,7 @@ export function executeLayoutJavaScript(code: string, context: Record<string, an
     const interpreter = createInterpreter(program, context, timing && profileFunctions ? (runtime, scope) => {
         runtime.setProperty(scope, '__flowProfileEnter', runtime.createNativeFunction((id: number) => { const stack = stacks.get(id) ?? []; stack.push(performance.now()); stacks.set(id, stack) }))
         runtime.setProperty(scope, '__flowProfileExit', runtime.createNativeFunction((id: number) => { const start = stacks.get(id)?.pop(); if (start !== undefined) try { timing(`function.${id}`, performance.now() - start) } catch { /* Optional diagnostics. */ } }))
-    } : undefined, timing, code, explicitReturn)
+    } : undefined, timing, code, explicitReturn, trustedInputs)
     try { timing?.('setup', performance.now() - setupStarted) } catch { /* Optional diagnostics. */ }
     const executionStarted = performance.now()
     if (maxSteps === undefined) interpreter.run()
