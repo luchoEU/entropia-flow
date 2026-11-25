@@ -78,7 +78,8 @@ describe('Mining layout', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(values).toMatchObject({ miningValid: false, miningReturn: '—', miningDrops: 1, miningClaims: 0 })
+        expect(values).toMatchObject({ miningValid: true, miningDelta: '0.00', miningPending: true, miningReturn: '—', miningDrops: 1, miningClaims: 0 })
+        expect(renderHtmlTemplate(layout.htmlTemplate!, values)).toContain('Last inventory snapshot')
     })
     it('uses selected markup and refuses post-snapshot loot', () => {
         // ============================================================================
@@ -96,7 +97,7 @@ describe('Mining layout', () => {
         // ASSERT
         // ============================================================================
         expect(refreshed).toMatchObject({ miningValid: true, miningReturn: '83.33%' })
-        expect(pending).toMatchObject({ miningValid: false, miningReturn: '—' })
+        expect(pending).toMatchObject({ miningValid: true, miningDelta: '-2.00', miningPending: true, miningReturn: '—' })
     })
 
     it('requires the mining and inventory sessions to share a baseline', () => {
@@ -146,7 +147,7 @@ describe('Mining layout', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(values).toMatchObject({ miningValid: false, miningReturn: '—', miningDrops: 0, miningClaims: 0, miningError: 'Loot history is unavailable. Check the game-log source.' })
+        expect(values).toMatchObject({ miningValid: true, miningDelta: '-2.00', miningPending: true, miningReturn: '—', miningDrops: 0, miningClaims: 0 })
     })
 
 })
