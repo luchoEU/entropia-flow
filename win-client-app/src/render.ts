@@ -224,7 +224,7 @@ const layoutActions = createLayoutManagementActions({
 });
 async function dispatchStreamAction(action: LayoutManagementAction): Promise<any> {
     if (!handlesLayoutManagementAction(action.type)) return sendHunterItemAction(action);
-    await layoutActions.execute(action, action.type === 'layout-definition' ? Number(NL_PID) : overlayOriginPid);
+    await layoutActions.execute(action, ['layout-definition', 'layout-open-new'].includes(action.type) ? Number(NL_PID) : overlayOriginPid);
 }
 async function initializeOverlayContext(initData: WindowData): Promise<void> {
     overlayOriginPid = initData.originPid;

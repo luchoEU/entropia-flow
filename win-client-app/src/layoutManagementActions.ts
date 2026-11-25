@@ -89,7 +89,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             else if (action.type === 'layout-definition') await request(id, 'edit-layout', { originPid: origin, requestedAt }, 'The layout Definition did not open.');
             else if (action.type === 'layout-chat') await request(id, 'open-layout-chat', { originPid: origin }, 'The layout chat did not open.');
             else if (action.type === 'layout-favorite') await api.toggleFavorite(id, action.value ?? 'all');
-            else if (action.type === 'layout-open-new') await request(id, 'open-new-layout-overlay', {}, 'The new overlay did not confirm it opened.');
+            else if (action.type === 'layout-open-new') await request(id, 'open-new-layout-overlay', { originPid: origin }, 'The new overlay did not confirm it opened.');
             else if (action.type === 'layout-open') await request(id, 'focus-or-open-layout-overlay', { originPid: origin }, 'The overlay did not confirm it opened or received focus.');
             else if (action.type === 'layout-rename') await request(id, 'rename-layout-from-overview', { name: action.value ?? '' }, 'The rename could not be confirmed. Check the layout before retrying.');
             else if (action.type === 'layout-specification') await request(id, 'set-layout-specification', { specification: action.value ?? '' }, 'The specification could not be confirmed.');

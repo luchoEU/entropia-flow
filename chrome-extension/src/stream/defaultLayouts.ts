@@ -1,5 +1,5 @@
 import builtinLayoutSpecifications from './builtinLayoutSpecifications.json'
-import { MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_FORMULA, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
+import { MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_FORMULA, PREVIOUS_ERROR_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
 import { exportToSavedLayout } from './data.convert'
@@ -108,7 +108,7 @@ function upgradeNavigationChooser(layout?: StreamSavedLayout): boolean {
     if (!layout) return false
     let changed = false
     if (layout.formulaJavaScript === PREVIOUS_CHOOSER_FORMULA) { layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true }
-    if (layout.htmlTemplate !== PRIOR_STANDARD_CHOOSER_HTML || layout.cssTemplate !== builtin.cssTemplate || layout.formulaJavaScript !== STANDARD_CHOOSER_FORMULA) return changed
+    if ((layout.htmlTemplate !== PRIOR_STANDARD_CHOOSER_HTML && layout.htmlTemplate !== PREVIOUS_ERROR_CHOOSER_HTML) || layout.cssTemplate !== builtin.cssTemplate || layout.formulaJavaScript !== STANDARD_CHOOSER_FORMULA) return changed
     layout.htmlTemplate = STANDARD_CHOOSER_HTML
     layout.dependencies = [...new Set([...(layout.dependencies ?? []), 'layoutNavigation'])]
     return true

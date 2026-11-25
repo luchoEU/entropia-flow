@@ -61,7 +61,9 @@ export const PREVIOUS_STANDARD_CHOOSER_HTML = LEGACY_STANDARD_CHOOSER_HTML
   .replace('</div></div>\n</section>', '</div></div>\n {{#chooserData.choosing}}<div class="menu-footer" aria-hidden="true"></div>{{/chooserData.choosing}}\n</section>');
 
 export const PRIOR_STANDARD_CHOOSER_HTML = PREVIOUS_STANDARD_CHOOSER_HTML.replace('data-action-unit="activeOverlayRole">{{label}}', 'data-action-unit="activeOverlayRole" aria-pressed="{{active}}">{{label}}');
-export const STANDARD_CHOOSER_HTML = PRIOR_STANDARD_CHOOSER_HTML.replace('<section class="menu-container flow-panel flow-text chooser-cards">', '<section class="menu-container flow-panel flow-text chooser-cards">{{#__layoutError}}<div role="alert">{{__layoutError}}</div>{{/__layoutError}}');
+export const PREVIOUS_ERROR_CHOOSER_HTML = PRIOR_STANDARD_CHOOSER_HTML.replace('<section class="menu-container flow-panel flow-text chooser-cards">', '<section class="menu-container flow-panel flow-text chooser-cards">{{#__layoutError}}<div role="alert">{{__layoutError}}</div>{{/__layoutError}}');
+
+export const STANDARD_CHOOSER_HTML = PREVIOUS_ERROR_CHOOSER_HTML.replace('{{/__layoutError}}', '{{/__layoutError}}{{#streamActionError}}<div role="alert">{{streamActionError}}</div>{{/streamActionError}}');
 
 export const PREVIOUS_CHOOSER_CARD_CSS = `
 .chooser-cards { position: relative; }

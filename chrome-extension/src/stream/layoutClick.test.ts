@@ -442,3 +442,32 @@ it('edits and reorders recipe rows in the overlay draft', () => {
     expect(dispatch).toHaveBeenLastCalledWith('set-input:' + JSON.stringify({ key: 'crafterRecipeDraft', value: JSON.stringify([{ name: 'Oil', quantity: '1' }, { name: 'Ore', quantity: '3' }]) }))
     expect(root.querySelector('textarea')!.value).toContain('"quantity":"3"')
 })
+
+it.each([
+    ['MacIntel', { metaKey: true }, 'layout-open-new'],
+    ['Win32', { ctrlKey: true }, 'layout-open-new'],
+    ['MacIntel', {}, 'layout-select'],
+    ['Win32', {}, 'layout-select'],
+    ['MacIntel', { ctrlKey: true }, 'layout-select'],
+    ['Win32', { metaKey: true }, 'layout-select'],
+])('dispatches the platform shortcut for layout selection on %s', (platform, modifiers, expected) => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<button data-stream-action="layout-select" data-action-name="example"><span>Example</span></button>'
+    const action = jest.fn()
+    const original = Object.getOwnPropertyDescriptor(navigator, 'platform')
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: platform })
+    bindLayoutClick(root, jest.fn(), action)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.querySelector('span')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ...modifiers }))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(action).toHaveBeenCalledWith({ type: expected, name: 'example' })
+    if (original) Object.defineProperty(navigator, 'platform', original)
+    else delete (navigator as any).platform
+})

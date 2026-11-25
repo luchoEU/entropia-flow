@@ -16,7 +16,7 @@ import { NativeStreamRecovery } from './nativeSocketRecovery';
 import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
-import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
+import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WINDOW, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
 import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
@@ -1020,11 +1020,14 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                         if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         void (async () => {
                             try {
-                                if (operatingMode !== 'standalone') throw new Error('The overlay is unavailable.');
                                 if (message.type === 'open-new-layout-overlay') {
-                                    await openGameWindow(undefined, undefined, { ...layoutWindowData(id, {}, requestId, undefined, 400), height: 250 });
+                                    const origin = Number.isSafeInteger(originPid) && originPid > 0
+                                        ? JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, String(originPid)))) as { x: number; y: number }
+                                        : undefined;
+                                    await openGameWindow(undefined, undefined, { ...layoutWindowData(id, {}, requestId, undefined, 400), height: 250, ...(origin && Number.isFinite(origin.x) && Number.isFinite(origin.y) ? { x: origin.x, y: origin.y } : {}) });
                                     return; // The new overlay confirms readiness using the request ID.
                                 }
+                                if (operatingMode !== 'standalone') throw new Error('The overlay is unavailable.');
                                 const pid = findOverlayForLayout(id, Number.isSafeInteger(originPid) ? originPid : undefined);
                                 if (pid !== undefined) {
                                     await Neutralino.storage.setData(overlayFocusKey(pid), JSON.stringify({ id, requestId }));

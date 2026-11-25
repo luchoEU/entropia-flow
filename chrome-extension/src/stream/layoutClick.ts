@@ -199,7 +199,10 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
             event.stopPropagation()
             void copyFromLayout(clickable)
         } else if (clickable.dataset.streamAction && action) {
-            invoke(clickable, clickable.dataset.streamAction)
+            const type = clickable.dataset.streamAction
+            const platform = root.ownerDocument.defaultView?.navigator.platform ?? ''
+            const newWindow = type === 'layout-select' && (/Mac/i.test(platform) ? event.metaKey : event.ctrlKey)
+            invoke(clickable, newWindow ? 'layout-open-new' : type)
         } else if (clickable.dataset.stateKey) {
             let extraValue = clickable.dataset.stateExtraValue ?? ''
             if (clickable.dataset.stateExtraFormat === 'json-string') {
