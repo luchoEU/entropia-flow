@@ -7,7 +7,7 @@ export const MINING_RESOURCES_LAYOUT = {
     htmlTemplate: '<div class="mining-resources" data-mining-resources><div data-flow-drag-handle>Mining Resources</div><div data-mining-resources-list>Loading…</div></div>',
     cssTemplate: '.mining-resources{padding:8px;overflow:auto;height:100%;box-sizing:border-box}.mining-resource{padding:6px;border-bottom:1px solid #ffffff33}.mining-resource small{display:block;opacity:.8}',
 };
-export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; lootIds?: string[] }
+export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; lootIds?: string[]; dropId?: string; claimId?: string }
 const KEY = 'mining-resource-history';
 const MIGRATION_KEY = 'mining-resource-history-migrated';
 let writes = Promise.resolve();
@@ -45,8 +45,26 @@ export async function loadMiningResources(): Promise<MiningResource[]> {
     return token === await miningResourceGeneration() ? list : [];
 }
 export function saveMiningResource(resource: MiningResource, expectedGeneration?: string): Promise<void> {
-    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => { if (expectedGeneration !== undefined && current !== expectedGeneration) return; const list = await loadHistory(current); if (!list.some(item => item.id === resource.id)) { list.unshift(resource); await Neutralino.storage.setData(historyKey(current), JSON.stringify(list)); } });
+    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => { if (expectedGeneration !== undefined && current !== expectedGeneration) return; const list = await loadHistory(current); if (list.some(item => item.id === resource.id)) return; const match = list.find(item => item.dropId === resource.id && item.claimId && (!resource.type || item.type.toLowerCase() === resource.type.toLowerCase()) && !item.depth && !item.size); if (match) Object.assign(match, { depth: resource.depth, size: resource.size, radius: resource.radius }); else list.unshift(resource); await Neutralino.storage.setData(historyKey(current), JSON.stringify(list)); });
     writes = job.catch(() => {}); return job;
+}
+export function saveMiningClaim(resource: MiningResource, expectedGeneration?: string): Promise<void> {
+    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => {
+        if (expectedGeneration !== undefined && current !== expectedGeneration) return;
+        const list = await loadHistory(current);
+        if (list.some(item => item.claimId === resource.claimId)) return;
+        const match = list.find(item => item.id === resource.dropId && !item.claimId && (!item.type || item.type.toLowerCase() === resource.type.toLowerCase()));
+        if (match) { match.claimId = resource.claimId; match.dropId = resource.dropId; match.type = resource.type; }
+        else list.unshift(resource);
+        await Neutralino.storage.setData(historyKey(current), JSON.stringify(list));
+    });
+    writes = job.catch(() => {}); return job;
+}
+export function parseMiningClaim(text: string): { name: string; time: number } | undefined {
+    const match = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[System\] \[[^\]]*\] You have claimed a resource! \((.+)\)\s*$/.exec(text);
+    if (!match || !match[2].trim()) return undefined;
+    const time = Date.parse(`${match[1]}Z`);
+    return Number.isFinite(time) ? { name: match[2].trim(), time } : undefined;
 }
 export interface MiningLootObservation {
     id: string; name: string; quantity: number; location: string; longitude: string; latitude: string; time: number;
@@ -97,16 +115,36 @@ export async function observeMiningLoot(lines: { id: string; text: string }[], r
 
 /** Hold recent events briefly while the matching frame and finder result finish OCR. */
 export class MiningLootTracker {
+    constructor(private readonly onClaim: (id: string, time: number) => void = () => {}) {}
     private positions: MiningReading[] = [];
+    private lastDrop?: { reading: MiningReading; generation: Promise<string | undefined> };
+    private sending = false;
     private pending: { line: { id: string; text: string }; receivedAt: number; generation: Promise<string | undefined> }[] = [];
     private timer?: ReturnType<typeof setTimeout>;
     private processing = false;
     reading(reading?: MiningReading): void {
+        if (!reading) this.lastDrop = undefined;
+        if (reading?.probeState === 'sending' && !this.sending) this.lastDrop = { reading, generation: miningResourceGeneration().catch(() => undefined) };
+        this.sending = reading?.probeState === 'sending';
         if (!reading) this.positions = [];
         else { this.positions.push(reading); this.positions = this.positions.slice(-20); }
     }
     receive(lines: { id: string; text: string }[], receivedAt = Date.now()): void {
         const generation = miningResourceGeneration().catch(() => undefined);
+        for (const line of lines) {
+            const claim = typeof line?.text === 'string' && typeof line.id === 'string' ? parseMiningClaim(line.text) : undefined;
+            if (!claim) continue;
+            this.onClaim(line.id, claim.time);
+            const drop = this.lastDrop;
+            if (!drop) {
+                void generation.then(token => token === undefined ? undefined : saveMiningClaim({ id: `claim:${line.id}`, claimId: line.id, location: '', longitude: '', latitude: '', finderName: '', type: claim.name, depth: '', size: '', time: new Date(claim.time).toISOString() }, token)).catch(error => console.error('Mining claim persistence failed', error));
+                continue;
+            }
+            const reading = drop.reading, dropTime = Date.parse(reading.captureEnd ?? '');
+            if (!Number.isFinite(dropTime) || claim.time + 999 < dropTime) continue;
+            const dropId = `${reading.captureEnd}|${reading.finderIdentity || ''}`;
+            void Promise.all([drop.generation, import('./miningReader').then(module => module.readProbeRadius(dropTime))]).then(([generation, radius]) => generation === undefined ? undefined : saveMiningClaim({ id: `claim:${line.id}`, claimId: line.id, dropId, location: reading.location, longitude: reading.longitude, latitude: reading.latitude, finderName: reading.finderName || '', type: claim.name, depth: '', size: '', time: reading.captureEnd || '', ...(radius !== undefined ? { radius } : {}) }, generation)).catch(error => console.error('Mining claim persistence failed', error));
+        }
         for (const line of lines) if (typeof line?.id === 'string' && typeof line.text === 'string') this.pending.push({ line, receivedAt, generation });
         this.pending = this.pending.slice(-500);
         this.schedule();

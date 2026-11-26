@@ -4,6 +4,8 @@ export interface MiningAttempt {
     startedAt: number;
     outcome: 'pending' | 'found' | 'empty' | 'unknown';
     recoverable?: boolean;
+    claimId?: string;
+    claimIds?: string[];
 }
 
 export interface MiningSession {
@@ -26,6 +28,12 @@ export function recordMiningAttempt(session: MiningSession, attempt: MiningAttem
         return { ...session, attempts: [...session.attempts, attempt] };
     }
     const previous = session.attempts[index];
+    if (attempt.claimId) {
+        if (attempt.startedAt !== previous.startedAt || previous.claimIds?.includes(attempt.claimId)) return session;
+        const attempts = session.attempts.slice();
+        attempts[index] = { ...previous, outcome: 'found', claimIds: [...(previous.claimIds ?? []), attempt.claimId] };
+        return { ...session, attempts };
+    }
     if (previous.startedAt !== attempt.startedAt || (previous.outcome !== 'pending' && !(previous.outcome === 'unknown' && previous.recoverable)) || attempt.outcome === 'pending') return session;
     const attempts = session.attempts.slice();
     const { recoverable: _recoverable, ...original } = previous;

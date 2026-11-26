@@ -76,7 +76,7 @@ const miningObservationDelivery = new MiningObservationDelivery((requestId, atte
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected');
     sendMessageToRelay('mining-attempt', { requestId, attempt });
 });
-const miningLootTracker = new MiningLootTracker();
+const miningLootTracker = new MiningLootTracker((id, time) => miningSessionObserver.claim(id, time));
 const miningSessionObserver = new MiningSessionObserver(async attempt => {
     if (operatingMode === 'extension') {
         await miningObservationDelivery.deliver(attempt);

@@ -74,7 +74,7 @@ function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
     });
 }
 
-async function readProbeRadius(at: number): Promise<number | undefined> {
+export async function readProbeRadius(at: number): Promise<number | undefined> {
     try {
         const state = JSON.parse(await Neutralino.storage.getData('mining-map-state'));
         const baseline = Number.isFinite(state.radiusBaseline) && state.radiusBaseline >= 1 ? state.radiusBaseline : state.radius;

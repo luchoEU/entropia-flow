@@ -5,6 +5,7 @@ import type { MiningAttempt } from '../../chrome-extension/src/stream/miningSess
 export class MiningSessionObserver {
     private view?: { mount(root: HTMLElement): void; dispose(): void };
     private attempt?: MiningAttempt;
+    private latest?: MiningAttempt;
     private readonly queue: MiningAttempt[] = [];
     private sending = false;
     private trackSession = false;
@@ -22,6 +23,7 @@ export class MiningSessionObserver {
             this.publish({ ...this.attempt, outcome: 'unknown' });
             this.attempt = undefined;
         }
+        if (this.trackSession && !trackSession) this.latest = undefined;
         this.trackSession = trackSession;
         if (active && !this.view) {
             const createView = this.createView ?? (publish => new MiningView(undefined, undefined, this.onReading, publish));
@@ -30,6 +32,7 @@ export class MiningSessionObserver {
         } else if (!active && this.view) {
             const view = this.view; this.view = undefined; view.dispose();
             this.observe(false, false);
+            this.latest = undefined;
         }
     }
     private publish(attempt: MiningAttempt): void {
@@ -55,11 +58,16 @@ export class MiningSessionObserver {
             if (this.attempt) this.publish({ ...this.attempt, outcome: 'unknown' });
             const time = Date.parse(interval?.end ?? '');
             this.attempt = { id: this.newId(), startedAt: Number.isFinite(time) ? time : this.now(), outcome: 'pending' };
+            this.latest = this.attempt;
             this.publish(this.attempt);
         }
         if (this.attempt && (found || empty || !active)) {
             this.publish({ ...this.attempt, outcome: found ? 'found' : empty ? 'empty' : 'unknown' });
             this.attempt = undefined;
         }
+    }
+    claim(id: string, time: number): void {
+        if (!this.trackSession || !this.latest || !id || time + 999 < this.latest.startedAt) return;
+        this.publish({ ...this.latest, claimId: id });
     }
 }

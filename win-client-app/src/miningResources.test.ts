@@ -1,5 +1,59 @@
 import { expect, it } from 'bun:test';
-import { creditMiningLoot, observeMiningLoot, MiningLootTracker, loadMiningResources, saveMiningResource, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
+import { creditMiningLoot, observeMiningLoot, MiningLootTracker, loadMiningResources, saveMiningResource, saveMiningClaim, parseMiningClaim, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
+
+it('matches log claims to a drop without merging distinct events', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino, stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const found = { id: 'drop', location: 'Calypso', longitude: 'LON 12', latitude: 'LAT 34', finderName: 'Finder', type: 'Blausariam Stone', depth: '344 m', size: 'III', time: '2026-11-25T20:26:00Z' };
+    const claim = { ...found, id: 'claim:1', dropId: 'drop', claimId: '1', depth: '', size: '' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const parsed = parseMiningClaim('2026-11-25 20:26:03 [System] [] You have claimed a resource! (Blausariam Stone)');
+        await saveMiningResource(found);
+        await saveMiningClaim(claim);
+        await saveMiningClaim(claim);
+        await saveMiningClaim({ ...claim, id: 'claim:2', claimId: '2', type: 'Lysterium Stone' });
+        const list = await loadMiningResources();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(parsed?.name).toBe('Blausariam Stone');
+        expect(list).toHaveLength(2);
+        expect(list.find(row => row.claimId === '1')).toMatchObject({ depth: '344 m', type: 'Blausariam Stone' });
+        expect(list.find(row => row.claimId === '2')).toMatchObject({ longitude: 'LON 12', type: 'Lysterium Stone' });
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+it('associates claim log messages with the latest observed drop', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino, stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const seen: string[] = [], tracker = new MiningLootTracker(id => seen.push(id));
+    try {
+        tracker.reading({ location: 'Calypso', longitude: 'LON 10', latitude: 'LAT 20', finderName: 'Finder', probeState: 'sending', captureEnd: '2026-11-25T20:25:00Z' });
+        tracker.reading({ location: 'Calypso', longitude: 'LON 10', latitude: 'LAT 20', finderName: 'Finder', probeState: 'empty' });
+        tracker.reading({ location: 'Calypso', longitude: 'LON 30', latitude: 'LAT 40', finderName: 'Finder', probeState: 'sending', captureEnd: '2026-11-25T20:26:00Z' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        tracker.receive([{ id: 'one', text: '2026-11-25 20:26:03 [System] [] You have claimed a resource! (Blausariam Stone)' }, { id: 'two', text: '2026-11-25 20:26:03 [System] [] You have claimed a resource! (Lysterium Stone)' }]);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const rows = await loadMiningResources();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(seen).toEqual(['one', 'two']);
+        expect(rows).toHaveLength(2);
+        expect(rows.every(row => row.longitude === 'LON 30')).toBe(true);
+    } finally { tracker.dispose(); (globalThis as any).Neutralino = previous; }
+});
 
 it('persists found resources once and displays their captured details', async () => {
     // ============================================================================

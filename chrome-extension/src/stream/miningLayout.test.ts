@@ -36,7 +36,7 @@ describe('Mining layout', () => {
         const layout = createInitialStreamState().layouts['entropiaflow.mining']
         const context = {
             inventorySessionBoundary: 1, miningSession: { inventoryBaseline: 1, attempts: [
-                { id: 'a', startedAt: 1, outcome: 'found', lootTT: 8 },
+                { id: 'a', startedAt: 1, outcome: 'found', claimIds: ['one', 'two'], lootTT: 8 },
                 { id: 'b', startedAt: 2, outcome: 'empty' },
             ] },
             inventorySessionSettings: {}, currentInventory: { snapshotTime: 3 },
@@ -53,7 +53,7 @@ describe('Mining layout', () => {
         // ASSERT
         // ============================================================================
         expect(layout.roles).toEqual(['miner'])
-        expect(values).toMatchObject({ miningValid: true, miningDelta: '-2.00', miningReturn: '80.00%', miningDrops: 2, miningClaims: 1 })
+        expect(values).toMatchObject({ miningValid: true, miningDelta: '-2.00', miningReturn: '80.00%', miningDrops: 2, miningClaims: 2 })
         expect(html).toContain('return')
         expect(html).toContain('drops')
         expect(html).toContain('claims')
@@ -61,7 +61,7 @@ describe('Mining layout', () => {
         const container = document.createElement('div')
         container.innerHTML = html
         expect(container.querySelector('.header .delta b')?.textContent).toBe('-2.00 PED')
-        expect(Array.from(container.querySelectorAll('.stats > div')).map(element => element.textContent?.trim().replace(/\s+/g, ' '))).toEqual(['return ⓘ80.00%', 'drops2', 'claims1'])
+        expect(Array.from(container.querySelectorAll('.stats > div')).map(element => element.textContent?.trim().replace(/\s+/g, ' '))).toEqual(['return ⓘ80.00%', 'drops2', 'claims2'])
         expect(container.querySelector('.header [data-click="flowSetLast"]')?.getAttribute('aria-label')).toBe('Reset session')
     })
 

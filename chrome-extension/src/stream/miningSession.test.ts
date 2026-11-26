@@ -1,6 +1,25 @@
 import { MiningSessionStore, MiningSessionTracker, newMiningSession, recordMiningAttempt } from './miningSession';
 
 describe('mining session', () => {
+    it('retains distinct log claims for one drop and ignores repeated delivery', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let session = newMiningSession(100);
+        const drop = { id: 'drop', startedAt: 101, outcome: 'pending' as const };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        session = recordMiningAttempt(session, drop);
+        session = recordMiningAttempt(session, { ...drop, claimId: 'log-1' });
+        session = recordMiningAttempt(session, { ...drop, claimId: 'log-2' });
+        session = recordMiningAttempt(session, { ...drop, claimId: 'log-1' });
+        session = recordMiningAttempt(session, { ...drop, outcome: 'found' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(session.attempts[0]).toMatchObject({ outcome: 'found', claimIds: ['log-1', 'log-2'] });
+    });
     it('counts each attempt and its found result once', () => {
         // ============================================================================
         // ARRANGE
