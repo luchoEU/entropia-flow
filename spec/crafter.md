@@ -165,7 +165,7 @@ Start and End request a fresh inventory through the background. Enter active sta
 - Export identity
 
 
-While active, compare the latest inventory against the refreshed baseline. Aggregate by canonical item name across locations, so storage transfers do not create profit. Include changed quantities and TT values, including decay with unchanged quantity, output, and byproducts. Let users exclude unrelated changes. TT profit is the sum of included value changes; markup profit prices those changes with the shared markup semantics locked at session start. Label the totals as inventory change, since unrelated trades/actions also affect the snapshot. Exclude blueprint names from default session totals to avoid treating QR changes as craft costs. End freezes results. Clear removes the session only, without resetting the global Hunter/Angler baseline.
+While active, compare the latest inventory against the refreshed baseline. Aggregate by canonical item name across locations, so storage transfers do not create profit. Include changed quantities and TT values, including decay with unchanged quantity, output, and byproducts. Let users exclude unrelated changes. TT profit is the sum of included value changes; markup profit prices those changes with the shared markup semantics locked at session start. Label the totals as inventory change, since unrelated trades/actions also affect the snapshot. Exclude blueprint names from default session totals to avoid treating QR changes as craft costs. End freezes results. Clear removes the session only, without resetting the global Hunter/Fisher baseline.
 
 ### Google Sheets budgets
 

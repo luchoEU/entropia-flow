@@ -226,7 +226,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .map(l => ({ ...l, isFav: favList.includes(l.id), showFav }));
 
     const roleIcons: Record<string, string> = { miner: '⛏️', hunter: '🎯', pilot: '🚀', fishing: '🎣', trader: '💰', collector: '📦', crafter: '⚒️', advanced: '⚙️', design: '🎨', tools: '🛠️' };
-    const roleLabels: Record<string, string> = { fishing: 'Angler', advanced: 'Legacy' };
+    const roleLabels: Record<string, string> = { fishing: 'Fisher', advanced: 'Legacy' };
     const roleIds = [...new Set([...(data.roles ?? []), 'pilot', 'collector', 'miner', 'design', 'tools'])];
     const roles = [
         { id: 'all', label: 'All', icon: '', isActive: activeRole === 'all' },

@@ -4,7 +4,7 @@
 Visual language for these role dashboards:
 
 - Hunter
-- Angler
+- Fisher
 - Trader
 - Collector
 - Crafter

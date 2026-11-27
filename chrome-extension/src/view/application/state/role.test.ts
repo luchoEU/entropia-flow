@@ -18,7 +18,7 @@ describe('role model', () => {
         // ASSERT
         // ============================================================================
         expect(ROLES).toContain(role)
-        expect(label).toBe('Angler')
+        expect(label).toBe('Fisher')
         expect(emoji).toBe('🎣')
     })
 })

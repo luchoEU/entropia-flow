@@ -99,7 +99,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 | Pilot | Follow pilot activity and skills. | Skills, Received Damage. |
 | Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade, Refined Calculator. |
 | Collector | Inspect inventory and its history. | Inventory, History. |
-| Angler | Support fishing activity. | Layouts assigned to the fishing role. |
+| Fisher | Support fishing activity. | Layouts assigned to the fishing role. |
 | Crafter | Support crafting activity. | Layouts assigned to the crafter role. |
 | Design | Create and style layouts. | Layout Chooser, Variables, Layout Definition, Customization chat, Backgrounds, Design Systems. |
 | Tools | Use scanning utilities. | Scanner, Skill Scanner where available. |

@@ -45,7 +45,7 @@ const ROLE_TAB_MAP: Record<Role, TabId[]> = {
 ```typescript
 const ROLE_LABELS: Record<Role, string> = {
     [Role.HUNTER]: 'Hunter',
-    [Role.FISHING]: 'Angler',
+    [Role.FISHING]: 'Fisher',
     [Role.TRADER]: 'Trader',
     [Role.COLLECTOR]: 'Collector',
     [Role.CRAFTER]: 'Crafter',
@@ -60,7 +60,7 @@ Defined in `src/view/application/state/role.ts`:
 | Role | Emoji |
 |------|-------|
 | Hunter | `🎯` |
-| Angler | `🎣` |
+| Fisher | `🎣` |
 | Trader | `💰` |
 | Collector | `📦` |
 | Crafter | `⚒️` |
@@ -102,7 +102,7 @@ In `Content.tsx`, routes are conditionally rendered based on the active role:
 | Role | Dashboard |
 |------|-----------|
 | Hunter | `HunterDashboard` |
-| Angler | `FishingDashboard` |
+| Fisher | `FishingDashboard` |
 | Trader | `TraderDashboard` |
 | Collector | `CollectorDashboard` |
 | Crafter | `CrafterDashboard` |
@@ -147,27 +147,27 @@ The items section is derived from `lastComputedAtom.diff`:
 - `Qty` is the row quantity
 - `Value` is the current PED value
 - `Total` in markup mode is the markup-adjusted PED total
-- Rows are grouped into `Looted`, `Decayed`, and `Excluded` using the same positive/negative/excluded classification as Angler
+- Rows are grouped into `Looted`, `Decayed`, and `Excluded` using the same positive/negative/excluded classification as Fisher
 
 Session reset and undo use stream actions with the semantics of `resetHunterSessionAtom` and `undoResetHunterSessionAtom`:
 
 - Reset sets the current inventory as the new baseline, preserves the blacklist state, clears transient UI lists, and stores a snapshot for undo.
 - Undo restores the saved persisted state, last timestamp, and game log snapshot.
 
-### Angler
+### Fisher
 
 A dashboard-only view for fishing sessions. No tab bar is shown.
 
 **FishingDashboard** (`src/view/components/dashboard/FishingDashboard.tsx`) displays:
 
 - **Connection Status Card** — Same connection state as Hunter.
-- **Angler Statistics** — Positive inventory diffs are treated as fish loots, negative diffs as decay. The dashboard shows top-line totals for PED, looted count, average time between loots, last time between the last two loots, and time since last loot.
+- **Fisher Statistics** — Positive inventory diffs are treated as fish loots, negative diffs as decay. The dashboard shows top-line totals for PED, looted count, average time between loots, last time between the last two loots, and time since last loot.
 - **Looted / Decayed / Excluded Sections** — Table-driven sections with sortable columns on the looted rows, matching the Hunter dashboard style. First and last loot timestamps are shown as time-only values with a day offset suffix when the event is not on day 0.
 - **Reset Session** — Same reset/undo flow as Hunter, using the current inventory as the new baseline and restoring the previous session state on undo.
 
-#### Angler calculations
+#### Fisher calculations
 
-The Angler dashboard uses the same session boundary as Hunter: `lastTimestampAtom` marks the current session start, and only history entries strictly newer than that timestamp are included.
+The Fisher dashboard uses the same session boundary as Hunter: `lastTimestampAtom` marks the current session start, and only history entries strictly newer than that timestamp are included.
 
 The math is implemented in `src/view/application/helpers/fishing.ts`.
 
@@ -255,7 +255,7 @@ The role selector renders differently per role:
 
 | Role | UI |
 |------|-----|
-| **Hunter / Angler / Trader / Collector / Crafter** | Role badges for the non-legacy modes plus a `Legacy` button to switch back |
+| **Hunter / Fisher / Trader / Collector / Crafter** | Role badges for the non-legacy modes plus a `Legacy` button to switch back |
 | **Legacy** | A single `Legacy` badge with a hover-revealed `Roles` action to return to the previous role |
 
 Role changes update `roleAtom` via `setRoleAtom`, which persists the selection to localStorage.
@@ -295,7 +295,7 @@ Each role has an enum entry, label, emoji, and tab-map entry in `state/role.ts`;
 | `src/view/application/helpers/navigation.ts` | tabShowForRole() access control |
 | `src/view/components/DashboardRouter.tsx` | Role-to-dashboard routing |
 | `src/view/components/dashboard/HunterDashboard.tsx` | Hunter dashboard component |
-| `src/view/components/dashboard/FishingDashboard.tsx` | Angler dashboard component |
+| `src/view/components/dashboard/FishingDashboard.tsx` | Fisher dashboard component |
 | `src/view/components/dashboard/TraderDashboard.tsx` | Trader dashboard component |
 | `src/view/components/dashboard/CollectorDashboard.tsx` | Collector dashboard component |
 | `src/view/components/dashboard/HunterDashboard.scss` | Hunter dashboard and role selector styles |

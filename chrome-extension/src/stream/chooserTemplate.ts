@@ -27,7 +27,7 @@ for (var i = 0; i < source.length; i++) {
 rows.sort(function(a,b) { if (a.favorite !== b.favorite) return a.favorite ? -1 : 1; return String(a.name).localeCompare(String(b.name)); });
 var roles = [{ id:'all', label:'All', active:role === 'all' }];
 var sourceRoles = Array.isArray(nav.roles) ? nav.roles : [];
-var roleLabels = { miner:'⛏️ Miner', hunter:'🎯 Hunter', pilot:'🚀 Pilot', fishing:'🎣 Angler', trader:'💰 Trader', collector:'📦 Collector', crafter:'⚒️ Crafter', advanced:'⚙️ Legacy', design:'🎨 Design', tools:'🛠️ Tools' };
+var roleLabels = { miner:'⛏️ Miner', hunter:'🎯 Hunter', pilot:'🚀 Pilot', fishing:'🎣 Fisher', trader:'💰 Trader', collector:'📦 Collector', crafter:'⚒️ Crafter', advanced:'⚙️ Legacy', design:'🎨 Design', tools:'🛠️ Tools' };
 for (var j = 0; j < sourceRoles.length; j++) roles.push({ id:sourceRoles[j], label:roleLabels[sourceRoles[j]] || sourceRoles[j], active:role === sourceRoles[j] });
 var trash = [];
 var sourceTrash = Array.isArray(nav.trash) ? nav.trash : [];

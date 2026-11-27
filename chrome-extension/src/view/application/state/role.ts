@@ -24,7 +24,7 @@ const ROLE_TAB_MAP: Record<Role, TabId[]> = {
 
 const ROLE_LABELS: Record<Role, string> = {
     [Role.HUNTER]: 'Hunter',
-    [Role.FISHING]: 'Angler',
+    [Role.FISHING]: 'Fisher',
     [Role.TRADER]: 'Trader',
     [Role.COLLECTOR]: 'Collector',
     [Role.CRAFTER]: 'Crafter',
