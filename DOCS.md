@@ -40,6 +40,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_map.go](win-client-app/relay/mining_map.go) | Read-only Calypso map archive indexing and tile decoding |
 | [win-client-app/relay/mining_map_test.go](win-client-app/relay/mining_map_test.go) | Game archive decoding and tile lookup coverage |
 | [win-client-app/relay/mining_radar.go](win-client-app/relay/mining_radar.go) | Radar geometry detection for mining OCR |
+| [win-client-app/relay/mining_shared.go](win-client-app/relay/mining_shared.go) | Shared radar observation stream for client layouts |
 | [win-client-app/relay/mining_finder.go](win-client-app/relay/mining_finder.go) | Finder status visual recognition |
 | [win-client-app/relay/mining_finder_test.go](win-client-app/relay/mining_finder_test.go) | Finder status visual recognition coverage |
 | [win-client-app/relay/mining_diagnostic.go](win-client-app/relay/mining_diagnostic.go) | Local Mining capture and OCR diagnostics |

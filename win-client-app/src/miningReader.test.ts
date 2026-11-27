@@ -377,3 +377,26 @@ it('stores the radius in effect when the probe was captured', async () => {
         expect((await loadMiningResources())[0].radius).toBe(50);
     } finally { view.dispose(); (globalThis as any).Neutralino = previous; }
 });
+
+it('backs off after a shared reader connection fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningView, MINING_LAYOUT } = await import('./miningReader');
+    const dom = new JSDOM(`<main>${MINING_LAYOUT.htmlTemplate}</main>`);
+    const root = dom.window.document.querySelector('[data-mining]') as HTMLElement;
+    const waits: number[] = [];
+    let view: InstanceType<typeof MiningView>;
+    const channel = { selfScheduled: true, open: async () => { throw new Error('offline'); }, request: async () => ({}), close: () => {} };
+    view = new MiningView(async () => channel, async (_signal, ms) => { waits.push(ms); view.dispose(); });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    view.mount(root);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(waits).toEqual([500]);
+});

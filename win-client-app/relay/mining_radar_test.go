@@ -2245,3 +2245,147 @@ func TestMiningCalibrationDoesNotCaptureWhenDisplaySelectionFails(t *testing.T) 
 		t.Fatal("captured a display without an eligible Parallels window")
 	}
 }
+
+func TestSharedMiningStreamDeliversEachReadingToBothSubscribers(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fixture, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := image.Rect(0, 0, 1000, 800)
+	ready := make(chan struct{})
+	var unavailable atomic.Bool
+	service := newSkillService()
+	service.saveMiningDiagnostic = nil
+	service.saveMiningAttemptDiagnostic = nil
+	service.miningBatchOCR = nil
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
+	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{bounds} }
+	service.miningCapture = func(region image.Rectangle) (image.Image, error) {
+		<-ready
+		if unavailable.Load() {
+			return nil, errors.New("capture unavailable")
+		}
+		canvas := image.NewRGBA(bounds)
+		draw.Draw(canvas, fixture.Bounds().Add(image.Pt(100, 40)), fixture, fixture.Bounds().Min, draw.Src)
+		result := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+		draw.Draw(result, result.Bounds(), canvas, region.Min, draw.Src)
+		return result, nil
+	}
+	texts := []string{"Calypso", "LON 72021", "LAT 71120"}
+	service.miningOCR = func(_ context.Context, _ image.Image, i, _, _ int) (string, error) { return texts[i], nil }
+	service.miningNumberOCR = func(_ context.Context, _ image.Image, i int) (string, error) {
+		return strings.TrimSpace(strings.TrimPrefix(texts[i], []string{"", "LON", "LAT"}[i])), nil
+	}
+	peer := func() *directPeer {
+		return &directPeer{queue: make(chan []byte, 32), done: make(chan struct{}), closeConn: func() {}}
+	}
+	first, second := peer(), peer()
+	defer first.stop()
+	defer second.stop()
+	response := func(p *directPeer) map[string]interface{} {
+		t.Helper()
+		select {
+		case data := <-p.queue:
+			var m struct {
+				Data map[string]interface{} `json:"data"`
+			}
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			return m.Data
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for mining observation")
+			return nil
+		}
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.subscribeMining(first, "one")
+	response(first)
+	service.subscribeMining(second, "two")
+	response(second)
+	close(ready)
+	service.sharedMiningMu.Lock()
+	shared := service.sharedMining
+	service.sharedMiningMu.Unlock()
+	go service.nextMining(first, "first")
+	go service.nextMining(second, "second")
+	a, b := response(first), response(second)
+	service.unsubscribeMining(first)
+	go service.nextMining(second, "third")
+	c := response(second)
+	unavailable.Store(true)
+	go service.nextMining(second, "failure")
+	failure := response(second)
+	unavailable.Store(false)
+	go service.nextMining(second, "recovered")
+	recovered := response(second)
+	service.unsubscribeMining(second)
+	select {
+	case <-shared.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stream did not stop")
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if a["error"] != nil || b["error"] != nil || c["error"] != nil {
+		t.Fatalf("observation errors: %v %v %v", a, b, c)
+	}
+	if failure["error"] == nil || recovered["error"] != nil {
+		t.Fatalf("observation did not invalidate and recover: %v %v", failure, recovered)
+	}
+	ar, ok := a["result"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("missing reading: %v", a)
+	}
+	br, ok := b["result"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("missing reading: %v", b)
+	}
+	if ar["longitude"] != "LON 72021" || ar["captureStart"] != br["captureStart"] || ar["captureEnd"] != br["captureEnd"] {
+		t.Fatalf("subscribers did not receive the same frame: %v %v", ar, br)
+	}
+}
+
+func TestSharedMiningStreamPreservesProbeTransitionsAndInvalidation(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	first := &directPeer{done: make(chan struct{}), closeConn: func() {}}
+	second := &directPeer{done: make(chan struct{}), closeConn: func() {}}
+	a, b := make(chan miningSharedEvent, 8), make(chan miningSharedEvent, 8)
+	stream := &miningSharedStream{subscribers: map[*directPeer]chan miningSharedEvent{first: a, second: b}}
+	frames := []miningSharedEvent{
+		{reading: map[string]string{"probeState": "sending", "longitude": "LON 100", "captureEnd": "first"}},
+		{reading: map[string]string{"probeState": "searching", "longitude": "LON 101", "captureEnd": "second"}},
+		{reading: map[string]string{"probeState": "found", "longitude": "LON 102", "captureEnd": "third"}},
+		{err: errors.New("radar moved")},
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	for _, frame := range frames {
+		stream.publish(frame)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	for _, queue := range []chan miningSharedEvent{a, b} {
+		for i, want := range frames {
+			got := <-queue
+			if !reflect.DeepEqual(got.reading, want.reading) || (got.err != nil) != (want.err != nil) {
+				t.Fatalf("frame %d: got %#v, want %#v", i, got, want)
+			}
+		}
+	}
+}

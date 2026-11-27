@@ -58,11 +58,18 @@ type MiningChannel = {
     open(signal: AbortSignal): Promise<void>;
     request(action: string): Promise<unknown>;
     close(): void;
+    selfScheduled?: boolean;
 };
 
 async function newMiningChannel(): Promise<MiningChannel> {
     const { SkillScannerChannel } = await import('./skillScannerChannel');
-    return new SkillScannerChannel();
+    const channel = new SkillScannerChannel();
+    return {
+        selfScheduled: true,
+        open: signal => channel.open(signal),
+        request: action => channel.request(action === 'mining-calibrate' ? 'mining-subscribe' : 'mining-next'),
+        close: () => channel.close(),
+    };
 }
 
 function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
@@ -138,6 +145,7 @@ export class MiningView {
     }
     private async start(signal: AbortSignal): Promise<void> {
         let channel: MiningChannel | undefined;
+        let streamedReading = false;
         const close = () => { channel?.close(); channel = undefined; };
         signal.addEventListener('abort', close, { once: true });
         try {
@@ -152,8 +160,15 @@ export class MiningView {
                     await channel.request('mining-calibrate');
                     return { location: null, longitude: null, latitude: null };
                 },
-                read: async () => await channel!.request('mining-read') as MiningReading,
-            }, signal, value => this.publish(value), this.delay);
+                read: async () => {
+                    const value = await channel!.request('mining-read') as MiningReading;
+                    streamedReading = !!channel!.selfScheduled && !!value && !!validateMiningReading(value);
+                    return value;
+                },
+            }, signal, value => this.publish(value), (abort, ms) => {
+                if (streamedReading) { streamedReading = false; return Promise.resolve(); }
+                return this.delay(abort, ms);
+            });
         } finally { close(); signal.removeEventListener('abort', close); }
     }
 }

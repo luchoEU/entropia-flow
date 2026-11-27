@@ -448,11 +448,12 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 			s.saveMiningDiagnostic(*report)
 		}
 	}()
+	cancelled := ctx.Done()
 	go func() {
 		select {
 		case <-owner.done:
 			cancel()
-		case <-ctx.Done():
+		case <-cancelled:
 		}
 	}()
 	var result interface{}

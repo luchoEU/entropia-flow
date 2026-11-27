@@ -417,6 +417,9 @@ type skillRun struct {
 }
 
 type skillService struct {
+	sharedMiningMu              sync.Mutex
+	sharedMining                *miningSharedStream
+	sharedMiningPrevious        <-chan struct{}
 	mining                      map[*directPeer]miningCalibration
 	miningGates                 map[*directPeer]*miningResultGate
 	crafting                    map[*directPeer]*craftingCalibration
@@ -476,6 +479,7 @@ func newSkillService() *skillService {
 }
 
 func (s *skillService) closeOwner(owner *directPeer) {
+	s.unsubscribeMining(owner)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.mining, owner)
@@ -1250,6 +1254,12 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	case "crafting-calibrate", "crafting-read":
 		go s.handleCraftingRead(owner, request)
+		return
+	case "mining-subscribe":
+		s.subscribeMining(owner, request.RequestID)
+		return
+	case "mining-next":
+		go s.nextMining(owner, request.RequestID)
 		return
 	case "mining-calibrate", "mining-read":
 		go s.handleMining(owner, request)
