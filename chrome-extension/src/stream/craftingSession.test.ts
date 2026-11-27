@@ -55,6 +55,25 @@ describe('crafting session', () => {
         expect(mismatch.clicks[1].outcome).toBe('unknown')
         expect(summarizeCraftingClicks(complete.clicks)).toMatchObject({ success: 1, near: 1, failed: 0, successPercent: 50 })
     })
+    it('records independent first and consecutive failures and deduplicates repeated readings', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = { ...initialCraftingSession(), selected: 'A' }
+        const reading = { blueprint: 'A', results: [{ number: 1, outcome: 'failed', value: 0 }, { number: 2, outcome: 'failed', value: 0 }] }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = applyCraftingScreenReading(state, reading)
+        const repeated = applyCraftingScreenReading(first, reading)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.clicks.map(click => click.screenNumber)).toEqual([1, 2])
+        expect(applyCraftingScreenReading({ ...state, screenBlueprint: 'A', screenResults: { '2': { outcome: 'failed', value: 0 } } }, { blueprint: 'A', results: [] }).clicks).toHaveLength(1)
+        expect(first.clicks.every(click => click.outcome === 'failed' && click.loot === 0)).toBe(true)
+        expect(repeated.clicks).toEqual(first.clicks)
+    })
     it('records a screen-only failure after a uniquely matched run and deduplicates scans', () => {
         // ============================================================================
         // ARRANGE
@@ -94,7 +113,7 @@ describe('crafting session', () => {
         expect(second.clicks.map(click => click.outcome)).toEqual(['success', 'success', 'success', 'failed', 'failed'])
         expect(second.clicks.filter(click => click.outcome === 'failed').map(click => click.screenNumber)).toEqual([4, 5])
     })
-    it('aligns a historical failure only when the following result also matches', () => {
+    it('records a historical failure regardless of following results', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -111,10 +130,10 @@ describe('crafting session', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(matched.clicks.map(click => click.outcome)).toEqual(['success', 'success', 'success', 'failed', 'success'])
-        expect(mismatched.clicks).toEqual(clicks)
+        expect(matched.clicks.filter(click => click.outcome === 'failed')).toHaveLength(1)
+        expect(mismatched.clicks.filter(click => click.outcome === 'failed')).toHaveLength(1)
     })
-    it('rejects a screen-only failure without a matching recent run', () => {
+    it('records a screen-only failure without matching nearby results', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -130,10 +149,10 @@ describe('crafting session', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(mismatch.clicks).toEqual(clicks)
-        expect(otherBlueprint.clicks).toEqual(clicks)
+        expect(mismatch.clicks[mismatch.clicks.length - 1]).toMatchObject({ screenNumber: 15, outcome: 'failed' })
+        expect(otherBlueprint.clicks[otherBlueprint.clicks.length - 1]).toMatchObject({ blueprint: 'B', screenNumber: 15, outcome: 'failed' })
     })
-    it('leaves repeated matching sequences unassigned', () => {
+    it('records a failure even when nearby results repeat', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -149,7 +168,7 @@ describe('crafting session', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(next.clicks).toEqual(clicks)
+        expect(next.clicks.filter(click => click.outcome === 'failed')).toHaveLength(1)
     })
     it('resolves the effective recipe and optional material markup', () => {
         // ============================================================================

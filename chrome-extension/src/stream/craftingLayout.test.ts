@@ -31,11 +31,13 @@ describe('Crafting layout', () => {
         // ============================================================================
         const result = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
         const refreshed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...context, currentInventory: { snapshotTime: 21 } }).map(entry => [entry.name, entry.value]))
+        const unclassified = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...context, craftingSession: { ...context.craftingSession, clicks: [...context.craftingSession.clicks, { id: '3', outcome: 'unknown', loot: 1 }] } }).map(entry => [entry.name, entry.value]))
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(result).toMatchObject({ craftingCount: 2, craftingFailedCount: 1, craftingValid: false, craftingReturnTip: 'Loot: 1.41 PED / Cycle: Unavailable' })
         expect(refreshed).toMatchObject({ craftingCount: 2, craftingFailedCount: 1, craftingValid: true })
+        expect(unclassified).toMatchObject({ craftingFailedCount: 1, craftingUnclassifiedCount: 1 })
     })
     it('preserves total loot when a click cost or inventory data is unavailable', () => {
         // ============================================================================

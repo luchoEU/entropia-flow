@@ -124,42 +124,18 @@ export function applyCraftingScreenReading(state: CraftingSessionState, reading:
         const outcome = row.outcome === 'near success' ? 'near' : row.outcome
         if (!Number.isSafeInteger(row.number) || row.number < 1 || !Number.isFinite(row.value) || row.value < 0 || !['success', 'near', 'failed'].includes(outcome)) continue
         const old = saved[String(row.number)]
-        if (old && (old.outcome !== outcome || old.value !== row.value)) return state
+        if (old && (old.outcome !== outcome || old.value !== row.value)) continue
         saved[String(row.number)] = { outcome: outcome as 'success' | 'near' | 'failed', value: row.value }
     }
-    // A failure produces no loot group. Align it using a unique run of three
-    // preceding results and, for historical failures, the following result.
-    const log = state.clicks.filter(click => click.screenNumber === undefined)
-    let clicks = state.clicks.slice()
-    const matches = (row: { outcome: string; value: number }, click: CraftingClick) =>
-        click.blueprint === reading.blueprint && click.outcome === row.outcome && typeof click.loot === 'number' &&
-        Math.abs(Math.floor((click.loot + 1e-9) * 100) / 100 - row.value) < 0.001
-    const numbers = Object.keys(saved).map(Number).sort((a, b) => a - b)
-    for (const start of numbers) {
-        const first = saved[String(start)]
-        if (first.outcome !== 'failed' || first.value !== 0 || saved[String(start - 1)]?.outcome === 'failed') continue
-        let end = start
-        while (saved[String(end + 1)]?.outcome === 'failed' && saved[String(end + 1)].value === 0) end++
-        const anchors = [saved[String(start - 3)], saved[String(start - 2)], saved[String(start - 1)]]
-        if (anchors.some(row => !row || row.outcome === 'failed')) continue
-        const following = saved[String(end + 1)]
-        const candidates: number[] = []
-        for (let i = 2; i < log.length; i++) {
-            if (!anchors.every((row, j) => matches(row, log[i - 2 + j]))) continue
-            if (i !== log.length - 1 && (!following || following.outcome === 'failed' || !matches(following, log[i + 1]))) continue
-            if (i === log.length - 1 && following) continue
-            candidates.push(i)
-        }
-        if (candidates.length !== 1) continue
-        const previous = log[candidates[0]]
-        let insertAt = clicks.findIndex(click => click.id === previous.id) + 1
-        for (let number = start; number <= end; number++) {
-            const existing = clicks.findIndex(click => click.screenNumber === number && click.blueprint === reading.blueprint)
-            if (existing !== -1) { insertAt = existing + 1; continue }
-            const entry: CraftingClick = { id: `screen:${number}`, screenNumber: number, screenObservedAt: Date.now(), blueprint: reading.blueprint,
-                product: previous.product, cost: null, costTT: null, costMarkup: null, loot: 0, lootMarkupParts: [], outcome: 'failed' }
-            clicks.splice(insertAt++, 0, entry)
-        }
+    // Failed attempts have no loot group or reliable timestamp. Record each
+    // numbered result once, without inferring its position among loot groups.
+    const clicks = state.clicks.slice()
+    for (const [key, row] of Object.entries(saved)) {
+        const number = Number(key)
+        if (!Number.isSafeInteger(number) || number < 1 || row.outcome !== 'failed' || row.value !== 0) continue
+        if (clicks.some(click => click.screenNumber === number && click.blueprint === reading.blueprint)) continue
+        clicks.push({ id: `screen:${number}`, screenNumber: number, screenObservedAt: Date.now(), blueprint: reading.blueprint,
+            product: '', cost: null, costTT: null, costMarkup: null, loot: 0, lootMarkupParts: [], outcome: 'failed' })
     }
     if (clicks.length !== state.clicks.length) return { ...state, screenBlueprint: reading.blueprint, screenResults: saved, clicks }
     const ordered = [...state.clicks].sort((a, b) => Number(a.id) - Number(b.id))
