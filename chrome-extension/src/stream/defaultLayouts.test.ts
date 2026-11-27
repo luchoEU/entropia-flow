@@ -654,11 +654,28 @@ describe('default stream layouts', () => {
         expect(exported).not.toHaveProperty('parameters')
         expect(imported).toMatchObject({ readonly: true, stared: true, name: 'Minimal' })
     })
+    it('provides Angler under the fishing role with its specification', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = createInitialStreamState()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const layout = state.layouts['entropiaflow.angler']
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.roles).toEqual(['fishing'])
+        expect(layout.htmlTemplate).toContain('data-angler-list')
+        expect(layout.layoutSpecification).toContain('UTC date and time')
+    })
+
     it('creates the same built-in layouts for a fresh runtime', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
 
         // ============================================================================
         // ACT

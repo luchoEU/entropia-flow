@@ -1,3 +1,4 @@
+import { ANGLER_LAYOUT_ID, AnglerHistory, AnglerTracker } from './angler';
 import { layoutSettingChange } from './layoutManagementActions';
 import { MINING_RESOURCES_ID, MiningLootTracker } from './miningResources';
 import { MAP_LAYOUT_ID } from './miningMap';
@@ -76,6 +77,8 @@ const miningObservationDelivery = new MiningObservationDelivery((requestId, atte
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected');
     sendMessageToRelay('mining-attempt', { requestId, attempt });
 });
+const anglerHistory = new AnglerHistory();
+const anglerTracker = new AnglerTracker(anglerHistory);
 const miningLootTracker = new MiningLootTracker((id, time) => miningSessionObserver.claim(id, time));
 const miningSessionObserver = new MiningSessionObserver(async attempt => {
     if (operatingMode === 'extension') {
@@ -84,7 +87,7 @@ const miningSessionObserver = new MiningSessionObserver(async attempt => {
     }
     const stream = await standaloneRuntimeGate.wait();
     if (!stream || !await stream.command('mining-attempt', attempt)) throw new Error('Mining session is unavailable');
-}, undefined, undefined, undefined, undefined, reading => miningLootTracker.reading(reading));
+}, undefined, undefined, undefined, undefined, reading => { miningLootTracker.reading(reading); anglerTracker.reading(reading); });
 const openingTraces = new Map<string, { traceId: string; layoutId: string; started: number; published: boolean; tickCount: number; tickActive: boolean; operations: OpeningOperationBatch; registrationObserved: boolean }>();
 function openingTraceLog(traceId: string, event: string, elapsedMs: number): void {
     void Neutralino.debug.log(`Layout opening backend: ${JSON.stringify({ traceId, event, elapsedMs: Math.round(elapsedMs) })}`).catch(() => {});
@@ -518,7 +521,7 @@ async function connectWebSocket() {
                 sendDataToWindow('settings', _settingsVer, _settingsData);
                 break;
             case 'mining-log':
-                if (Array.isArray(message.data)) miningLootTracker.receive(message.data);
+                if (Array.isArray(message.data)) { miningLootTracker.receive(message.data); anglerTracker.receive(message.data); }
                 break;
             case 'log':
                 if (operatingMode === 'standalone' && typeof message.data === 'string') {
@@ -639,7 +642,9 @@ async function sendDesktopPaths(): Promise<void> {
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
     if (type === 'used-layouts' && Array.isArray(payload)) {
         const trackSession = payload.includes('entropiaflow.mining') || payload.includes('entropiaflow.client.mining');
-        miningSessionObserver.setActive(trackSession || payload.includes(MAP_LAYOUT_ID) || payload.includes(MINING_RESOURCES_ID), trackSession);
+        const trackAngler = payload.includes(ANGLER_LAYOUT_ID);
+        anglerTracker.setActive(trackAngler);
+        miningSessionObserver.setActive(trackSession || trackAngler || payload.includes(MAP_LAYOUT_ID) || payload.includes(MINING_RESOURCES_ID), trackSession);
     }
     if (!allowRelayDestination(operatingMode, to)) {
         const candidate = type === 'register-overlay' ? openingTraces.get(payload?.overlayId) : undefined;
@@ -844,6 +849,14 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                         } else {
                             await Neutralino.storage.setData(resultKey, JSON.stringify({ error: 'Backend is not connected' }));
                         }
+                        break;
+                    }
+                    case 'angler-delete-request': {
+                        const { requestId, id } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId) || typeof id !== 'string' || !id) break;
+                        const key = itemActionResultKey(requestId);
+                        try { await anglerHistory.delete(id); await Neutralino.storage.setData(key, JSON.stringify({ ok: true })); }
+                        catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: errorDescription(error) })); }
                         break;
                     }
                     case 'voice-request': {

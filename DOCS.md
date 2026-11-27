@@ -54,6 +54,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/testdata/mining-finder-sending.png](win-client-app/relay/testdata/mining-finder-sending.png) | Cropped finder sending-state reference for detection tests |
 | [win-client-app/relay/testdata/mining-finder-idle.png](win-client-app/relay/testdata/mining-finder-idle.png) | Windows VM screenshot of the finder in its ready state |
 | [win-client-app/src/miningReader.ts](win-client-app/src/miningReader.ts) | Mining reading validation and recalibration loop |
+| [win-client-app/src/angler.ts](win-client-app/src/angler.ts) | Angler catch capture, radar association, and persistent history |
+| [win-client-app/src/angler.test.ts](win-client-app/src/angler.test.ts) | Angler capture and persistence coverage |
 | [win-client-app/src/miningResources.ts](win-client-app/src/miningResources.ts) | Persistent found-resource history and Mining Resources layout |
 | [win-client-app/src/miningResources.test.ts](win-client-app/src/miningResources.test.ts) | Found-resource persistence and layout coverage |
 | [win-client-app/src/miningReader.test.ts](win-client-app/src/miningReader.test.ts) | Mining reading and recovery tests |
@@ -585,6 +587,9 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
 | [chrome-extension/src/stream/miningLayout.test.ts](chrome-extension/src/stream/miningLayout.test.ts) | Mining session presentation and valuation coverage |
+| [chrome-extension/src/view/application/helpers/layout/angler.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/angler.entropiaflow.layout.json) | Built-in Angler catch history layout |
+| [win-client-app/src/anglerView.ts](win-client-app/src/anglerView.ts) | Angler history rendering and deletion controls |
+| [win-client-app/src/anglerView.test.ts](win-client-app/src/anglerView.test.ts) | Angler catch history and deletion presentation coverage |
 | [chrome-extension/src/view/application/helpers/layout/mining.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/mining.entropiaflow.layout.json) | Built-in Mining session layout |
 | [chrome-extension/src/view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json) | Built-in Blueprint and recipe layout |
 | [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |

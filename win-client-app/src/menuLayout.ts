@@ -21,7 +21,7 @@ export function isRoleIndependentBuiltin(layout: { formulaJavaScript?: string; h
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 export const SKILL_SCANNER_LAYOUT_ID = PREFIX_LAYOUT_ID + 'skill-scanner';
-const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MINING_LAYOUT_ID, MINING_RESOURCES_ID, MAP_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'mining', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds', 'modules'].map(id => `entropiaflow.${id}`)]);
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MINING_LAYOUT_ID, MINING_RESOURCES_ID, MAP_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'mining', 'angler', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds', 'modules'].map(id => `entropiaflow.${id}`)]);
 
 export const UNAVAILABLE_LAYOUT_ID = PREFIX_LAYOUT_ID + 'unavailable';
 export const WAITING_LAYOUT_ID = PREFIX_LAYOUT_ID + 'waiting';

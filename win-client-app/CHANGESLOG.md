@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # Version 0.2.0-dev.290 - [Unreleased]
 
 ### Added
+- Add an Angler layout that records game-log loot with UTC time and radar location.
 - Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
 - Save Crafting scan captures and OCR diagnostic reports locally.
 

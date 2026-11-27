@@ -356,7 +356,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = undefined;
                 }
             }
-            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
+            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

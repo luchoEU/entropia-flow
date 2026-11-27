@@ -1,3 +1,5 @@
+import { ANGLER_LAYOUT_ID } from './angler';
+import { AnglerView, deleteAnglerCatch } from './anglerView';
 import { errorDescription, showPopupError } from './popupDiagnostics';
 import { CraftingView } from './craftingReader';
 import { readClientSettings } from './clientSettings';
@@ -474,6 +476,8 @@ let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView(undefined, undefined, () => dispatchOnClick('flowSetLast'));
 const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval, found, empty) => _miningMapView.setProbeActive(active, detected, interval, found, empty), false);
 const _miningResourcesView = new MiningResourcesView();
+const _anglerView = new AnglerView(deleteAnglerCatch);
+const _anglerRadarView = new MiningView(undefined, undefined, undefined, undefined, false);
 const _craftingView = new CraftingView(async reading => {
     if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;
     await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
@@ -826,6 +830,7 @@ async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
     if (s.layoutId !== MINING_RESOURCES_ID || s.minimized) _miningResourcesView.dispose();
+    if (s.layoutId !== ANGLER_LAYOUT_ID || s.minimized) { _anglerView.dispose(); _anglerRadarView.dispose(); }
     if (s.layoutId !== 'entropiaflow.crafting' || s.minimized) _craftingView.dispose();
     if ((s.layoutId !== MAP_LAYOUT_ID && s.layoutId !== MINING_LAYOUT_ID) || s.minimized) _miningMapView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
@@ -1040,6 +1045,10 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId === MINING_LAYOUT_ID && !s.minimized) {
         const mining = document.querySelector<HTMLElement>('[data-mining]');
         if (mining) _miningView.mount(mining);
+    }
+    if (s.layoutId === ANGLER_LAYOUT_ID && !s.minimized) {
+        const angler = document.querySelector<HTMLElement>('[data-angler]');
+        if (angler) { _anglerView.mount(angler); _anglerRadarView.mount(angler); }
     }
     if (s.layoutId === MINING_RESOURCES_ID && !s.minimized) {
         const resources = document.querySelector<HTMLElement>('[data-mining-resources]');

@@ -1,5 +1,9 @@
 [
   {
+    "id": "entropiaflow.angler",
+    "file": "angler.entropiaflow.layout.json"
+  },
+  {
     "id": "entropiaflow.backgrounds",
     "file": "backgroundsLayout.ts",
     "function": "backgroundsSystemLayout",

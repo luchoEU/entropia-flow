@@ -1233,7 +1233,8 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(24);
+        expect(Object.keys(initial.layouts)).toHaveLength(25);
+        expect(reloaded.layouts['entropiaflow.angler']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.mining']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
@@ -1263,6 +1264,33 @@ describe('standalone stream storage', () => {
         expect(loaded.layouts['entropiaflow.mining'].images?.length).toBeGreaterThan(0);
         expect(loaded.layouts['entropiaflow.mining'].description).not.toBe('old');
         expect(loaded.layouts.copy.htmlTemplate).toBe('custom');
+    });
+
+    it('installs Angler for existing clients without restoring it from trash', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const existing = await storage.loadStream();
+        const layout = existing.layouts['entropiaflow.angler'];
+        delete existing.layouts['entropiaflow.angler'];
+        await area.set(STORAGE_VIEW_STREAM, existing);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const installed = await storage.loadStream();
+        const installedName = installed.layouts['entropiaflow.angler']?.name;
+        delete installed.layouts['entropiaflow.angler'];
+        installed.trashLayouts['entropiaflow.angler'] = layout;
+        await area.set(STORAGE_VIEW_STREAM, installed);
+        const trashed = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(installedName).toBe('Angler');
+        expect(trashed.layouts['entropiaflow.angler']).toBeUndefined();
+        expect(trashed.trashLayouts['entropiaflow.angler']).toBeDefined();
     });
 
     it('installs Mining for an existing client without restoring a trashed layout', async () => {
