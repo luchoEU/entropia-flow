@@ -231,7 +231,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
     const roles = [
         { id: 'all', label: 'All', icon: '', isActive: activeRole === 'all' },
         ...roleIds.map(r => ({ id: r, label: roleLabels[r] ?? r.charAt(0).toUpperCase() + r.slice(1), icon: roleIcons[r] ?? '', isActive: r === activeRole }))
-    ];
+    ].sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
 
     const trash = Object.entries(data.trashLayouts ?? {}).map(([id, layout]) => ({ id, name: layout.name }))
         .filter(layout => !normalizedQuery || layout.name.toLowerCase().includes(normalizedQuery))

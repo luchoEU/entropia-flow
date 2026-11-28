@@ -4,6 +4,21 @@ import skills from '../../chrome-extension/src/view/application/helpers/layout/s
 import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, normalizeChooserControls, chooserSettingsChoices, LayoutTargetTracker } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('labels fishing as Fisher and sorts roles by their displayed names', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const data = { layouts: {}, roles: ['trader', 'fishing', 'advanced', 'hunter'] };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const roles = buildMenuData({ activeRole: 'fishing', searchQuery: '' }, data, true).roles;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(roles.map(role => role.label)).toEqual(['All', 'Collector', 'Design', 'Fisher', 'Hunter', 'Legacy', 'Miner', 'Pilot', 'Tools', 'Trader']);
+        expect(roles.find(role => role.id === 'fishing')?.isActive).toBe(true);
+    });
     it('cycles the selected role using its eligible favorites', () => {
         // ============================================================================
         // ARRANGE

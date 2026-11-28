@@ -89,6 +89,7 @@ describe('default stream layouts', () => {
         expect(upgraded).toBe(true)
         expect(customUpgraded).toBe(false)
         expect(values.chooserData.roles.map((role: any) => role.id)).toEqual(['all', 'fishing', 'hunter', 'advanced', 'trader'])
+        expect(values.chooserData.roles.find((role: any) => role.id === 'fishing').label).toBe('🎣 Fisher')
         expect(values.chooserData.roles.find((role: any) => role.id === 'fishing').active).toBe(true)
     })
     it('calculates vehicle damage and hit timing over a rolling second', () => {
