@@ -92,6 +92,26 @@ describe('default stream layouts', () => {
         expect(values.chooserData.roles.find((role: any) => role.id === 'fishing').label).toBe('🎣 Fisher')
         expect(values.chooserData.roles.find((role: any) => role.id === 'fishing').active).toBe(true)
     })
+    it('upgrades the saved sorted chooser that still labels fishing Angler', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.chooser']
+        layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA.replace('🎣 Fisher', '🎣 Angler')
+        const custom = { ...layout, formulaJavaScript: layout.formulaJavaScript + ' // custom' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const upgraded = upgradeNavigationChooser(layout)
+        const customUpgraded = upgradeNavigationChooser(custom)
+        const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { layoutNavigation: { roles: ['hunter', 'fishing', 'collector'], layouts: [] } }).map(value => [value.name, value.value])) as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(upgraded).toBe(true)
+        expect(customUpgraded).toBe(false)
+        expect(values.chooserData.roles.map((role: any) => role.label)).toEqual(['All', '📦 Collector', '🎣 Fisher', '🎯 Hunter'])
+    })
     it('calculates vehicle damage and hit timing over a rolling second', () => {
         // ============================================================================
         // ARRANGE

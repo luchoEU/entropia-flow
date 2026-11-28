@@ -109,7 +109,8 @@ function upgradeNavigationChooser(layout?: StreamSavedLayout): boolean {
     const builtin = createInitialStreamState().layouts['entropiaflow.chooser']
     if (!layout) return false
     let changed = false
-    if (layout.formulaJavaScript === PREVIOUS_CHOOSER_FORMULA) { layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true }
+    const oldAnglerFormula = STANDARD_CHOOSER_FORMULA.replace('🎣 Fisher', '🎣 Angler')
+    if (layout.formulaJavaScript === PREVIOUS_CHOOSER_FORMULA || layout.formulaJavaScript === oldAnglerFormula) { layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true }
     if ((layout.htmlTemplate !== PRIOR_STANDARD_CHOOSER_HTML && layout.htmlTemplate !== PREVIOUS_ERROR_CHOOSER_HTML) || layout.cssTemplate !== builtin.cssTemplate || layout.formulaJavaScript !== STANDARD_CHOOSER_FORMULA) return changed
     layout.htmlTemplate = STANDARD_CHOOSER_HTML
     layout.dependencies = [...new Set([...(layout.dependencies ?? []), 'layoutNavigation'])]
