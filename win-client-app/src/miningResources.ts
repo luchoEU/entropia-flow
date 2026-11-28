@@ -7,7 +7,7 @@ export const MINING_RESOURCES_LAYOUT = {
     htmlTemplate: '<div class="mining-resources" data-mining-resources><div data-flow-drag-handle>Mining Resources</div><div data-mining-resources-list>Loading…</div></div>',
     cssTemplate: '.mining-resources{padding:8px;overflow:auto;height:100%;box-sizing:border-box}.mining-resource{padding:6px;border-bottom:1px solid #ffffff33}.mining-resource small{display:block;opacity:.8}',
 };
-export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; lootIds?: string[]; dropId?: string; claimId?: string }
+export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; excavatedPed?: number; lootIds?: string[]; dropId?: string; claimId?: string }
 const KEY = 'mining-resource-history';
 const MIGRATION_KEY = 'mining-resource-history-migrated';
 let writes = Promise.resolve();
@@ -36,7 +36,23 @@ export async function prepareMiningResources(): Promise<void> {
 async function loadHistory(token: string): Promise<MiningResource[]> {
     const stored = await readHistory(token);
     if (!stored) return [];
-    const value = JSON.parse(stored); return Array.isArray(value) ? value : [];
+    const value = JSON.parse(stored); return Array.isArray(value) ? reconcile(value) : [];
+}
+function sameType(a: string, b: string): boolean { return !a || !b || a.toLocaleLowerCase().replace(/\s+/g, '') === b.toLocaleLowerCase().replace(/\s+/g, ''); }
+function reconcile(list: MiningResource[]): MiningResource[] {
+    for (const found of [...list]) {
+        if (found.claimId) continue;
+        const matches = list.filter(item => item.claimId && item.dropId === found.id && sameType(item.type, found.type));
+        if (matches.length !== 1) continue;
+        const claim = matches[0];
+        claim.depth ||= found.depth; claim.size ||= found.size; claim.radius ??= found.radius;
+        claim.location ||= found.location; claim.longitude ||= found.longitude; claim.latitude ||= found.latitude; claim.finderName ||= found.finderName; claim.time ||= found.time;
+        const overlap = found.lootIds?.some(id => claim.lootIds?.includes(id));
+        if (found.excavatedPed !== undefined && (claim.excavatedPed === undefined || !overlap)) claim.excavatedPed = Math.round(((claim.excavatedPed ?? 0) + found.excavatedPed) * 100) / 100;
+        claim.lootIds = [...new Set([...(claim.lootIds ?? []), ...(found.lootIds ?? [])])];
+        list.splice(list.indexOf(found), 1);
+    }
+    return list;
 }
 export async function loadMiningResources(): Promise<MiningResource[]> {
     await prepareMiningResources();
@@ -45,7 +61,7 @@ export async function loadMiningResources(): Promise<MiningResource[]> {
     return token === await miningResourceGeneration() ? list : [];
 }
 export function saveMiningResource(resource: MiningResource, expectedGeneration?: string): Promise<void> {
-    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => { if (expectedGeneration !== undefined && current !== expectedGeneration) return; const list = await loadHistory(current); if (list.some(item => item.id === resource.id)) return; const match = list.find(item => item.dropId === resource.id && item.claimId && (!resource.type || item.type.toLowerCase() === resource.type.toLowerCase()) && !item.depth && !item.size); if (match) Object.assign(match, { depth: resource.depth, size: resource.size, radius: resource.radius }); else list.unshift(resource); await Neutralino.storage.setData(historyKey(current), JSON.stringify(list)); });
+    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => { if (expectedGeneration !== undefined && current !== expectedGeneration) return; const list = await loadHistory(current); if (list.some(item => item.id === resource.id)) return; list.unshift(resource); reconcile(list); await Neutralino.storage.setData(historyKey(current), JSON.stringify(list)); });
     writes = job.catch(() => {}); return job;
 }
 export function saveMiningClaim(resource: MiningResource, expectedGeneration?: string): Promise<void> {
@@ -53,9 +69,8 @@ export function saveMiningClaim(resource: MiningResource, expectedGeneration?: s
         if (expectedGeneration !== undefined && current !== expectedGeneration) return;
         const list = await loadHistory(current);
         if (list.some(item => item.claimId === resource.claimId)) return;
-        const match = list.find(item => item.id === resource.dropId && !item.claimId && (!item.type || item.type.toLowerCase() === resource.type.toLowerCase()));
-        if (match) { match.claimId = resource.claimId; match.dropId = resource.dropId; match.type = resource.type; }
-        else list.unshift(resource);
+        list.unshift(resource);
+        reconcile(list);
         await Neutralino.storage.setData(historyKey(current), JSON.stringify(list));
     });
     writes = job.catch(() => {}); return job;
@@ -67,7 +82,7 @@ export function parseMiningClaim(text: string): { name: string; time: number } |
     return Number.isFinite(time) ? { name: match[2].trim(), time } : undefined;
 }
 export interface MiningLootObservation {
-    id: string; name: string; quantity: number; location: string; longitude: string; latitude: string; time: number;
+    id: string; name: string; valuePed: number; location: string; longitude: string; latitude: string; time: number;
 }
 
 /** Apply a loot event only when exactly one earlier claim can be identified. */
@@ -78,7 +93,7 @@ export function creditMiningLoot(observation: MiningLootObservation, expectedGen
         if (list.some(item => item.lootIds?.includes(observation.id))) return true;
         const coordinate = (value: string) => { const match = /^(?:LON|LAT)\s+(\d+)$/i.exec(value.trim()); return match ? Number(match[1]) : NaN; };
         const x = coordinate(observation.longitude), y = coordinate(observation.latitude);
-        if (!observation.id || !observation.name.trim() || !Number.isSafeInteger(observation.quantity) || observation.quantity <= 0 || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(observation.time)) return true;
+        if (!observation.id || !observation.name.trim() || !Number.isFinite(observation.valuePed) || observation.valuePed < 0 || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(observation.time)) return true;
         const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
         const matches = list.filter(item => {
             const lon = coordinate(item.longitude), lat = coordinate(item.latitude), at = Date.parse(item.time);
@@ -87,7 +102,7 @@ export function creditMiningLoot(observation: MiningLootObservation, expectedGen
         if (matches.length > 1) return true;
         if (matches.length === 0) return false;
         const claim = matches[0];
-        claim.excavated = (claim.excavated ?? 0) + observation.quantity;
+        claim.excavatedPed = Math.round(((claim.excavatedPed ?? 0) + observation.valuePed) * 100) / 100;
         claim.lootIds = [...(claim.lootIds ?? []), observation.id];
         await Neutralino.storage.setData(historyKey(token), JSON.stringify(list));
         return true;
@@ -99,7 +114,7 @@ export async function observeMiningLoot(lines: { id: string; text: string }[], r
     const handled = new Set<string>();
     for (const entry of lines) {
         if (typeof entry?.id !== 'string' || typeof entry.text !== 'string') continue;
-        const match = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[System\] \[[^\]]*\] You received (.+) x \((\d+)\) Value: [\d.]+ PED/.exec(entry.text);
+        const match = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[System\] \[[^\]]*\] You received (.+) x \((\d+)\) Value: (\d+(?:\.\d{1,2})?) PED/.exec(entry.text);
         if (!match) { handled.add(entry.id); continue; }
         const time = Date.parse(`${match[1]}Z`);
         if (!Number.isFinite(time) || Math.abs(receivedAt - time) > 5000) { handled.add(entry.id); continue; }
@@ -108,7 +123,7 @@ export async function observeMiningLoot(lines: { id: string; text: string }[], r
             return Number.isFinite(capture) && capture <= receivedAt && capture <= time + 999 && time + 999 - capture <= 3000;
         }).sort((a, b) => Date.parse(b.captureEnd!) - Date.parse(a.captureEnd!))[0];
         if (!position) continue;
-        if (await creditMiningLoot({ id: entry.id, name: match[2], quantity: Number(match[3]), location: position.location, longitude: position.longitude, latitude: position.latitude, time: time + 999 }, expectedGeneration)) handled.add(entry.id);
+        if (await creditMiningLoot({ id: entry.id, name: match[2], valuePed: Number(match[4]), location: position.location, longitude: position.longitude, latitude: position.latitude, time: time + 999 }, expectedGeneration)) handled.add(entry.id);
     }
     return handled;
 }
@@ -188,6 +203,6 @@ export class MiningResourcesView {
         if (this.root !== root || generation !== this.paintGeneration) return;
         const target = root.querySelector<HTMLElement>('[data-mining-resources-list]'); if (!target) return; target.replaceChildren();
         if (!list.length) { target.textContent = 'No resources found yet.'; return; }
-        for (const item of list) { const row = document.createElement('div'); row.className = 'mining-resource'; const title = document.createElement('div'); title.textContent = `${item.type || 'Unknown resource'} · Excavated: ${item.excavated ?? '--'}`; const detail = document.createElement('small'); detail.textContent = `${item.location} · ${item.longitude} · ${item.latitude} · ${item.depth || '--'} · ${item.size || '--'} · ${item.finderName || '--'} · ${item.time || '--'}`; row.append(title, detail); target.append(row); }
+        for (const item of list) { const row = document.createElement('div'); row.className = 'mining-resource'; const title = document.createElement('div'); title.textContent = `${item.type || 'Unknown resource'} · Excavated: ${item.excavatedPed === undefined ? '--' : item.excavatedPed.toFixed(2)} PED`; const detail = document.createElement('small'); detail.textContent = `${item.location} · ${item.longitude} · ${item.latitude} · ${item.depth || '--'} · ${item.size || '--'} · ${item.finderName || '--'} · ${item.time || '--'}`; row.append(title, detail); target.append(row); }
     }
 }

@@ -1,6 +1,37 @@
 import { expect, it } from 'bun:test';
 import { creditMiningLoot, observeMiningLoot, MiningLootTracker, loadMiningResources, saveMiningResource, saveMiningClaim, parseMiningClaim, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
 
+it('reconciles joined OCR names in either order and repairs saved duplicates', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino, stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const found = { id: 'drop', location: 'Calypso', longitude: 'LON 12', latitude: 'LAT 34', finderName: 'Finder', type: 'BlausariamStone', depth: '344 m', size: 'III', time: '2026-11-25T20:26:00Z' };
+    const claim = { ...found, id: 'claim:1', dropId: 'drop', claimId: '1', type: 'Blausariam Stone', depth: '', size: '' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await saveMiningClaim(claim);
+        await saveMiningResource(found);
+        const live = await loadMiningResources();
+        stored.set('mining-resource-history', '[]');
+        await saveMiningResource(found);
+        await saveMiningClaim(claim);
+        const reverse = await loadMiningResources();
+        stored.set('mining-resource-history', JSON.stringify([found, claim]));
+        const repaired = await loadMiningResources();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(live).toHaveLength(1);
+        expect(reverse).toHaveLength(1);
+        expect(repaired).toHaveLength(1);
+        expect(repaired[0]).toMatchObject({ claimId: '1', type: 'Blausariam Stone', depth: '344 m' });
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
 it('matches log claims to a drop without merging distinct events', async () => {
     // ============================================================================
     // ARRANGE
@@ -85,6 +116,7 @@ it('persists found resources once and displays their captured details', async ()
         expect(root.textContent).toContain('Aether Dust');
         expect(root.textContent).toContain('LON 12');
         expect(root.textContent).toContain('344 m');
+        expect(root.textContent).toContain('Excavated: -- PED');
     } finally { view.dispose(); (globalThis as any).document = previousDocument; (globalThis as any).Neutralino = previous; dom.window.close(); }
 });
 
@@ -188,7 +220,7 @@ it('credits unique loot only to one matching claim within its original radius', 
     const stored = new Map<string, string>();
     (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
     const claim = { id: 'one', location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', finderName: '', type: 'Ore', depth: '', size: '', time: '2026-01-01T00:00:00Z', radius: 50 };
-    const loot = { id: 'loot-1', name: 'Ore', quantity: 4, location: 'Calypso', longitude: 'LON 130', latitude: 'LAT 140', time: Date.parse('2026-01-01T00:01:00Z') };
+    const loot = { id: 'loot-1', name: 'Ore', valuePed: 0.04, location: 'Calypso', longitude: 'LON 130', latitude: 'LAT 140', time: Date.parse('2026-01-01T00:01:00Z') };
     try {
         await saveMiningResource(claim);
         // ============================================================================
@@ -204,8 +236,8 @@ it('credits unique loot only to one matching claim within its original radius', 
         // ============================================================================
         const list = await loadMiningResources();
         expect(ambiguousHandled).toBe(true);
-        expect(list.find(item => item.id === 'one')?.excavated).toBe(4);
-        expect(list.find(item => item.id === 'two')?.excavated).toBeUndefined();
+        expect(list.find(item => item.id === 'one')?.excavatedPed).toBe(0.04);
+        expect(list.find(item => item.id === 'two')?.excavatedPed).toBeUndefined();
     } finally { (globalThis as any).Neutralino = previous; }
 });
 
@@ -235,7 +267,7 @@ it('credits timely loot and deduplicates replay after restarting the tracker', a
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect((await loadMiningResources())[0].excavated).toBe(6);
+        expect((await loadMiningResources())[0].excavatedPed).toBe(2);
     } finally { restartedTracker.dispose(); (globalThis as any).Neutralino = previous; }
 });
 
@@ -371,7 +403,7 @@ it('waits for delayed radar and claim readings and drops pending loot on reset',
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(JSON.parse(stored.get('mining-resource-history')!)[0].excavated).toBe(3);
-        expect((await loadMiningResources())[0].excavated).toBeUndefined();
+        expect(JSON.parse(stored.get('mining-resource-history')!)[0].excavatedPed).toBe(1);
+        expect((await loadMiningResources())[0].excavatedPed).toBeUndefined();
     } finally { tracker.dispose(); (globalThis as any).Neutralino = previous; }
 });
