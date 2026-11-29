@@ -61,11 +61,13 @@ class AtomStorageBridge implements IApiStorage {
   async loadTradeNotifications() { return (await LOCAL_STORAGE.get('jotai-v1-trade'))?.notifications ?? [] }
 
   async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void> {
+    const result = await loadCrafterMaterial(await this.loadItems(), name, kind)
     const write = this.markupWrites.then(async () => {
-      const current = await this.loadItems()
-      const result = await loadCrafterMaterial(current, name, kind)
       const cache = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
-      await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cache, map: { ...cache?.map, [name]: { ...cache?.map?.[name], web: result.state.map[name].web } } })
+      const item = cache?.map?.[name] ?? {}
+      const fetched = result.state.map[name].web?.[kind]
+      const value = result.failed && item.web?.[kind]?.data ? { ...fetched, data: item.web[kind].data } : fetched
+      await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cache, map: { ...cache?.map, [name]: { ...item, web: { ...item.web, [kind]: value } } } })
       if (result.failed) throw new Error('Material data unavailable. Retry.')
     })
     this.markupWrites = write.catch(() => {})

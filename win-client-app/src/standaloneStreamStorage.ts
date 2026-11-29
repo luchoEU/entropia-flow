@@ -133,9 +133,13 @@ class StandaloneStreamStorage {
     setCrafterQueueChanged(callback: () => void): void { this.recipes.onChange(callback); }
 
     async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void> {
+        const result = await loadCrafterMaterial(await this.loadItems(), name, kind);
         await this.mutate(async () => {
-            const result = await loadCrafterMaterial(await this.loadItems(), name, kind);
-            await this.area.set(STORAGE_VIEW_ITEMS, result.state);
+            const current = await this.loadItems();
+            const item = current.map[name] ?? { markup: {} };
+            const fetched = result.state.map[name].web?.[kind];
+            const value = result.failed && item.web?.[kind]?.data ? { ...fetched, data: item.web[kind].data } : fetched;
+            await this.area.set(STORAGE_VIEW_ITEMS, { ...current, map: { ...current.map, [name]: { ...item, web: { ...item.web, [kind]: value } } } });
             if (result.failed) throw new Error('Material data unavailable. Retry.');
         }, 'crafter-material');
     }
