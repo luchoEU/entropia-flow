@@ -157,8 +157,10 @@ it('uses the current Hunter Items template for a saved read-only definition', as
     // ARRANGE
     // ============================================================================
     const state = createInitialStreamState()
-    const original = state.layouts['entropiaflow.hunter-items']
-    state.layouts['entropiaflow.hunter-items'] = { ...original, htmlTemplate: '<span hidden>old</span>', stared: true }
+    const original = state.layouts['entropiaflow.inventory-change']
+    delete state.layouts['entropiaflow.inventory-change']
+    state.layouts['entropiaflow.hunter-items'] = { ...original, name: 'Hunter Items', roles: ['hunter'], htmlTemplate: '<span hidden>old</span>', stared: true }
+    state.view = ['entropiaflow.hunter-items']
     ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
     // ============================================================================
     // ACT
@@ -167,8 +169,11 @@ it('uses the current Hunter Items template for a saved read-only definition', as
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(loaded.layouts['entropiaflow.hunter-items'].htmlTemplate).toBe(original.htmlTemplate)
-    expect(loaded.layouts['entropiaflow.hunter-items'].stared).toBe(true)
+    expect(loaded.view).toEqual(['entropiaflow.inventory-change'])
+    expect(loaded.layouts['entropiaflow.inventory-change'].name).toBe('Inventory Change')
+    expect(loaded.layouts['entropiaflow.inventory-change'].roles).toEqual(['crafter', 'hunter', 'fishing', 'miner'])
+    expect(loaded.layouts['entropiaflow.inventory-change'].htmlTemplate).toBe(original.htmlTemplate)
+    expect(loaded.layouts['entropiaflow.inventory-change'].stared).toBe(true)
 })
 
 it('loads the current read-only game-log and inventory layouts', async () => {
@@ -198,7 +203,7 @@ it('preserves an editable layout at the Hunter Items identifier', async () => {
     // ARRANGE
     // ============================================================================
     const state = createInitialStreamState()
-    state.layouts['entropiaflow.hunter-items'] = { ...state.layouts['entropiaflow.hunter-items'], readonly: false, htmlTemplate: 'custom' }
+    state.layouts['entropiaflow.inventory-change'] = { ...state.layouts['entropiaflow.inventory-change'], readonly: false, htmlTemplate: 'custom' }
     ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
     // ============================================================================
     // ACT
@@ -207,7 +212,7 @@ it('preserves an editable layout at the Hunter Items identifier', async () => {
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(loaded.layouts['entropiaflow.hunter-items'].htmlTemplate).toBe('custom')
+    expect(loaded.layouts['entropiaflow.inventory-change'].htmlTemplate).toBe('custom')
 })
 
 it('loads synced item settings together with local web metadata', async () => {

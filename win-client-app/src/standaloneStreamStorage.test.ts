@@ -1757,6 +1757,13 @@ describe('standalone stream storage', () => {
         const area = makeStorage();
         const storage = new StandaloneStreamStorage(area);
         const saved = await storage.loadStream();
+        saved.layouts['entropiaflow.hunter-items'] = saved.layouts['entropiaflow.inventory-change'];
+        delete saved.layouts['entropiaflow.inventory-change'];
+        saved.view = ['entropiaflow.hunter-items'];
+        await area.set('jotai-v1-favorites', { hunter: ['entropiaflow.hunter-items'] });
+        await area.set('overlay-instance:old', { definitionId: 'entropiaflow.hunter-items', state: { keep: true }, backgroundType: 0 });
+        saved.layouts['entropiaflow.hunter-items'].name = 'Hunter Items';
+        saved.layouts['entropiaflow.hunter-items'].roles = ['hunter'];
         saved.layouts['entropiaflow.hunt'].htmlTemplate = 'older bundled template';
         saved.layouts['entropiaflow.hunt'].backgroundType = 1;
         saved.layouts['entropiaflow.hunt'].state = { view: 'local' };
@@ -1771,6 +1778,14 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
+        expect(loaded.view).toContain('entropiaflow.inventory-change');
+        expect(await storage.loadFavorites()).toEqual({ hunter: ['entropiaflow.inventory-change'] });
+        expect((await storage.loadOverlay('old'))?.definitionId).toBe('entropiaflow.inventory-change');
+        expect(loaded.layouts['entropiaflow.inventory-change'].name).toBe('Inventory Change');
+        expect(loaded.layouts['entropiaflow.inventory-change'].roles).toEqual(['crafter', 'hunter', 'fishing', 'miner']);
+        for (const role of ['crafter', 'hunter', 'fishing', 'miner']) {
+            expect(buildMenuData({ activeRole: role, searchQuery: '' }, { layouts: loaded.layouts }, true).layouts.map(item => item.id)).toContain('entropiaflow.inventory-change');
+        }
         expect(loaded.layouts['entropiaflow.hunt'].htmlTemplate).toContain('return-hint');
         expect(loaded.layouts['entropiaflow.hunt'].backgroundType).toBeUndefined();
         expect(loaded.layouts['entropiaflow.hunt'].state).toBeUndefined();

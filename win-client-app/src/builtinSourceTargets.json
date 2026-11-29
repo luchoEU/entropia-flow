@@ -38,12 +38,12 @@
     "file": "hunt.entropiaflow.layout.json"
   },
   {
-    "id": "entropiaflow.hunter-items",
-    "file": "hunter-items.entropiaflow.layout.json"
-  },
-  {
     "id": "entropiaflow.inventory",
     "file": "inventory.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.inventory-change",
+    "file": "hunter-items.entropiaflow.layout.json"
   },
   {
     "id": "entropiaflow.layout-conversation",

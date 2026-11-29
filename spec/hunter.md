@@ -30,7 +30,7 @@ The dashboard must not read or modify domain data directly. Read domain data thr
 
 Display action failures without pretending the requested change succeeded. Refresh the view from stream data after an action; do not mutate domain data in the dashboard as a shortcut.
 
-The dashboard and Hunter Items layout consume the editable `hunterItems` projection of the configured inventory-change module. Document the outputs Hunter requires in the module editor. Show a clear unavailable/error state rather than stale or fabricated results when the selected module or the projection:
+The dashboard and Inventory Change layout consume the editable `hunterItems` projection of the configured inventory-change module. Document the outputs Hunter requires in the module editor. Show a clear unavailable/error state rather than stale or fabricated results when the selected module or the projection:
 
 - Is deleted
 - Fails to run

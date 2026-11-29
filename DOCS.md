@@ -107,7 +107,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/backgroundFavorites.ts](win-client-app/src/backgroundFavorites.ts) | Shared background favorite persistence and change observation |
 | [win-client-app/src/backgroundFavorites.test.ts](win-client-app/src/backgroundFavorites.test.ts) | Background favorite persistence and ordering coverage |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
-| [spec/client-hunter-items.md](spec/client-hunter-items.md) | Reference to the Hunter Items layout specification |
+| [spec/client-hunter-items.md](spec/client-hunter-items.md) | Reference to the Inventory Change layout specification |
 | [spec/client-inventory-history.md](spec/client-inventory-history.md) | Reference to the History layout specification |
 | [spec/chat-trade-layout.md](spec/chat-trade-layout.md) | Reference to the Chat Trade layout specification |
 | [spec/client-trader-auction.md](spec/client-trader-auction.md) | Reference to the Trader Auction layout specification |
@@ -139,9 +139,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/hunterItemActions.ts](chrome-extension/src/stream/hunterItemActions.ts) | Shared Hunter item action validation and state updates |
 | [chrome-extension/src/background/client/atomStorageBridge.test.ts](chrome-extension/src/background/client/atomStorageBridge.test.ts) | Saved built-in layout refresh and connected Mining migration coverage |
 | [chrome-extension/src/stream/hunterItemActions.test.ts](chrome-extension/src/stream/hunterItemActions.test.ts) | Hunter item action validation tests |
+| [chrome-extension/src/stream/inventoryChangeMigration.ts](chrome-extension/src/stream/inventoryChangeMigration.ts) | Inventory Change identifier migration |
 | [chrome-extension/src/stream/hunterItemsView.ts](chrome-extension/src/stream/hunterItemsView.ts) | Client Hunter Items overlay presentation |
 | [chrome-extension/src/stream/hunterItemsView.test.ts](chrome-extension/src/stream/hunterItemsView.test.ts) | Hunter Items overlay interaction tests |
-| [chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json) | Built-in Hunter Items layout definition |
+| [chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json) | Built-in Inventory Change layout definition |
 | [win-client-app/src/hunterItemActionBridge.ts](win-client-app/src/hunterItemActionBridge.ts) | Acknowledged client Hunter item actions |
 | [win-client-app/src/overlayInstanceBridge.ts](win-client-app/src/overlayInstanceBridge.ts) | Acknowledged overlay instance and geometry operations |
 | [win-client-app/src/overlayInstanceBridge.test.ts](win-client-app/src/overlayInstanceBridge.test.ts) | Overlay operation acknowledgement tests |

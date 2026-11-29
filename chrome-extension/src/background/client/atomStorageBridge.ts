@@ -1,3 +1,4 @@
+import { migrateInventoryChangeStream, migrateInventoryChangeFavorites, migrateInventoryChangeId } from '../../stream/inventoryChangeMigration'
 import { markItemActionTiming } from '../../stream/itemActionTiming'
 import { SYNC_STORAGE, LOCAL_STORAGE } from '../../chrome/chromeStorageArea'
 import { IApiStorage } from './streamDataBuilder'
@@ -261,6 +262,7 @@ class AtomStorageBridge implements IApiStorage {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
+      changed = migrateInventoryChangeStream(stream) || changed
       changed = upgradeNavigationChooser(stream.layouts?.['entropiaflow.chooser']) || changed
       changed = initializeTraderModule(stream) || changed
       changed = initializeAccountStatusModule(stream) || changed
@@ -279,14 +281,14 @@ class AtomStorageBridge implements IApiStorage {
         const saved = stream.layouts?.[id]
         if (saved?.readonly) stream.layouts[id] = { ...saved, name: builtin.name, author: builtin.author }
       }
-      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
+      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true
       }
       if (stream.layouts?.[id]?.readonly) {
         const builtin = createInitialStreamState().layouts[id]
-        stream.layouts[id] = { ...stream.layouts[id], name: builtin.name, author: builtin.author, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode, ...(id === 'entropiaflow.mining' ? { roles: builtin.roles, description: builtin.description, images: builtin.images, layoutSpecification: builtin.layoutSpecification } : {}) }
+        stream.layouts[id] = { ...stream.layouts[id], name: builtin.name, author: builtin.author, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode, ...(['entropiaflow.mining', 'entropiaflow.inventory-change'].includes(id) ? { roles: builtin.roles, description: builtin.description, images: builtin.images, layoutSpecification: builtin.layoutSpecification } : {}) }
       }
       }
       if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
@@ -297,7 +299,7 @@ class AtomStorageBridge implements IApiStorage {
   private static FAVORITES_KEY = 'jotai-v1-favorites'
 
   async loadFavorites(): Promise<RoleFavorites> {
-    return await LOCAL_STORAGE.get(AtomStorageBridge.FAVORITES_KEY) ?? {}
+    return migrateInventoryChangeFavorites(await LOCAL_STORAGE.get(AtomStorageBridge.FAVORITES_KEY) ?? {})
   }
 
   async saveFavorites(favorites: RoleFavorites): Promise<void> {
@@ -311,7 +313,8 @@ class AtomStorageBridge implements IApiStorage {
   }
 
   async loadOverlay(id: string): Promise<import('../../stream/data').OverlayInstance | undefined> {
-    return await LOCAL_STORAGE.get(`overlay-instance:${id}`)
+    const overlay = await LOCAL_STORAGE.get(`overlay-instance:${id}`)
+    return overlay ? { ...overlay, definitionId: migrateInventoryChangeId(overlay.definitionId) } : overlay
   }
 
   /**

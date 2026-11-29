@@ -57,7 +57,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout as StreamExportLayout),
             'entropiaflow.mining': loadBuiltinLayout(miningLayout as StreamExportLayout),
             'entropiaflow.angler': loadBuiltinLayout(anglerLayout as StreamExportLayout),
-            'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
+            'entropiaflow.inventory-change': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
             'entropiaflow.trader-owned-items': loadBuiltinLayout(traderOwnedItemsLayout as StreamExportLayout),
             'entropiaflow.chat-trade': loadBuiltinLayout(chatTradeLayout as StreamExportLayout),
             'entropiaflow.trader-auction': loadBuiltinLayout(traderAuctionLayout as StreamExportLayout),

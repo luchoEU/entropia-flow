@@ -1,4 +1,4 @@
-# Client Hunter Items Layout Specification
+# Client Inventory Change Layout Specification
 **Status:** Reference to the in-layout specification. | **Version:** 2.0.0 | **Last modified:** 2026-11-19
 
 ## Contract

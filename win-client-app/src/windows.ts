@@ -1,3 +1,4 @@
+import { migrateInventoryChangeId, INVENTORY_CHANGE_ID, OLD_INVENTORY_CHANGE_ID } from '../../chrome-extension/src/stream/inventoryChangeMigration';
 import { customizationLayoutChoices } from './menuLayout';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
@@ -107,8 +108,13 @@ function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosi
         let raw: string;
         try { raw = await Neutralino.storage.getData(await rememberedOverlayGeometryKey(layoutId)); }
         catch (error) {
-            if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return { source: 'new' };
-            throw error;
+            if ((error as { code?: string })?.code !== 'NE_ST_NOSTKEX') throw error;
+            if (layoutId !== INVENTORY_CHANGE_ID) return { source: 'new' };
+            try { raw = await Neutralino.storage.getData(await rememberedOverlayGeometryKey(OLD_INVENTORY_CHANGE_ID)); }
+            catch (legacyError) {
+                if ((legacyError as { code?: string })?.code === 'NE_ST_NOSTKEX') return { source: 'new' };
+                throw legacyError;
+            }
         }
         const remembered = JSON.parse(raw) as RememberedOverlayGeometry;
         if (!remembered || typeof remembered.snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(remembered.snapshotId) || !remembered.geometry) throw new Error('The remembered overlay is invalid.');
@@ -264,6 +270,7 @@ async function readRoleGroups(): Promise<Record<string, RoleWindow[]>> {
     try {
         const groups = JSON.parse(await Neutralino.storage.getData(roleGroupsKey));
         if (!groups || typeof groups !== 'object' || Array.isArray(groups)) throw new Error('Invalid saved role groups.');
+        for (const rows of Object.values(groups) as RoleWindow[][]) for (const row of rows) row.layoutId = migrateInventoryChangeId(row.layoutId);
         return groups;
     } catch (error) {
         if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return {};
@@ -409,7 +416,7 @@ async function openLastGameWindows() {
     if (snapshot?.state === 'clean' && Array.isArray(snapshot.windows)) {
         snapshot.windows = excludeClosed(snapshot.windows as (WindowData & { restorePid?: string })[], winKeys);
     }
-    const windows = selectRestoredWindows(records, snapshot, Date.now()).map(({ originPid: _oldPid, openRequest: _oldRequest, initialState: _initialState, ...window }) => window);
+    const windows = selectRestoredWindows(records, snapshot, Date.now()).map(({ originPid: _oldPid, openRequest: _oldRequest, initialState: _initialState, ...window }) => ({ ...window, layoutId: migrateInventoryChangeId(window.layoutId) }));
     await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'running', windows: [] }));
     await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart) || key.startsWith('overlay-closed-'))
         .map(key => Neutralino.storage.setData(key, null!)));

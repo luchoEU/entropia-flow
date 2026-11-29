@@ -1,3 +1,4 @@
+import { migrateInventoryChangeFavorites } from '../../../stream/inventoryChangeMigration'
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { Role, RoleFavorites } from '../state/role'
@@ -29,6 +30,10 @@ export const setRoleAtom = atom(
 /**
  * Persisted layout favorites per role
  */
+try {
+    const saved = localStorage.getItem('jotai-v1-favorites')
+    if (saved) localStorage.setItem('jotai-v1-favorites', JSON.stringify(migrateInventoryChangeFavorites(JSON.parse(saved))))
+} catch { /* Leave invalid or unavailable storage untouched. */ }
 export const favoritesAtom = atomWithStorage<RoleFavorites>('jotai-v1-favorites', {})
 
 /**

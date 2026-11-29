@@ -205,7 +205,8 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
             if (managing || activeRole === 'all') return true;
             if (l.roles?.length) return l.roles.includes(activeRole);
             if (id === 'entropiaflow.default') return false;
-            if (['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals'].includes(id)) return activeRole === 'hunter';
+            if (id === 'entropiaflow.inventory-change') return ['crafter', 'hunter', 'fishing', 'miner'].includes(activeRole);
+            if (['entropiaflow.hunt', 'entropiaflow.loot', 'entropiaflow.globals'].includes(id)) return activeRole === 'hunter';
             if (id === 'entropiaflow.skills') return activeRole === 'hunter' || activeRole === 'pilot';
             if (id === 'entropiaflow.received-damage') return activeRole === 'pilot';
             if (id === MINING_LAYOUT_ID || id === MINING_RESOURCES_ID || id === MAP_LAYOUT_ID) return activeRole === 'miner';

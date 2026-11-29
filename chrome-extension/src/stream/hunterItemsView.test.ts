@@ -109,8 +109,8 @@ it('calculates the bundled Hunter definition from the configured shared module',
     // ============================================================================
     // ACT
     // ============================================================================
-    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.hunter-items']))
-    const view = (renderData.layoutData['entropiaflow.hunter-items'] as any).hunterView
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.inventory-change']))
+    const view = (renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView
     // ============================================================================
     // ASSERT
     // ============================================================================
@@ -133,11 +133,11 @@ it('reports a missing selected module in the bundled Hunter layout', async () =>
     // ============================================================================
     // ACT
     // ============================================================================
-    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.hunter-items']))
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.inventory-change']))
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect((renderData.layoutData['entropiaflow.hunter-items'] as any).hunterView.error).toContain('missing or disabled')
+    expect((renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.error).toContain('missing or disabled')
     expect(renderData.commonData.hunterItemsOutput).toBeUndefined()
 })
 
@@ -155,13 +155,13 @@ it.each([false, true])('publishes the complete Hunter rows and renders their act
     const publish = jest.fn().mockResolvedValue(undefined)
     builder.sendClientData = publish
     await builder.updateState('stream')
-    builder.setUsedLayouts(['entropiaflow.hunter-items'])
+    builder.setUsedLayouts(['entropiaflow.inventory-change'])
     // ============================================================================
     // ACT
     // ============================================================================
     await builder.tick()
     const published = publish.mock.calls[0][0]
-    const view = published.layoutData['entropiaflow.hunter-items'].hunterView
+    const view = published.layoutData['entropiaflow.inventory-change'].hunterView
     const root = document.createElement('div')
     root.innerHTML = renderHtmlTemplate(hunterLayout.htmlTemplate, { hunterView: { ...view, expanded: true } })
     // ============================================================================

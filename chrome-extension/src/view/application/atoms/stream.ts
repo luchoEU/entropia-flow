@@ -1,3 +1,4 @@
+import { migrateInventoryChangeStream } from '../../../stream/inventoryChangeMigration'
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { StreamStateIn, StreamStateOut } from '../state/stream'
@@ -111,6 +112,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
     const storedState = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (storedState) {
       let changed = removeLegacyLayoutSpecifications(storedState)
+      changed = migrateInventoryChangeStream(storedState) || changed
       changed = upgradeNavigationChooser(storedState.layouts?.['entropiaflow.chooser']) || changed
       for (const [id, builtin] of Object.entries(initialStateIn.layouts)) {
         const saved = storedState.layouts?.[id]
@@ -151,7 +153,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
           layouts[id] = mergeBuiltinLayoutWithStoredData(builtin, layouts[id])
         }
       }
-      for (const id of ['entropiaflow.chooser', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.received-damage']) {
+      for (const id of ['entropiaflow.chooser', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.received-damage']) {
         if (!layouts[id] && !storedState.trashLayouts?.[id]) layouts[id] = initialStateIn.layouts[id]
       }
       cachedStreamData = { ...storedState, layouts, view: normalizeStreamView(storedState.view ?? [], layouts), modules: initialSharedModules(storedState.modules) }

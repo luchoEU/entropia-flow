@@ -1,3 +1,4 @@
+import { migrateInventoryChangeStream, migrateInventoryChangeFavorites, migrateInventoryChangeId } from '../../chrome-extension/src/stream/inventoryChangeMigration';
 import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, refreshCrafterRecipeItems, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe, parseCrafterQueueAction, selectMissingCrafterRecipes } from '../../chrome-extension/src/stream/crafterStorage';
 import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
 import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
@@ -270,7 +271,8 @@ class StandaloneStreamStorage {
             defaults.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
             if (this.platform === 'Windows' || this.platform === 'Darwin') defaults.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
             applyBuiltinLayoutSpecifications(defaults.layouts);
-            let changed = removeLegacyLayoutSpecifications(existing);
+            let changed = removeLegacyLayoutSpecifications(existing)
+            changed = migrateInventoryChangeStream(existing) || changed;
             changed = initializeTraderModule(existing) || changed;
             changed = initializeAccountStatusModule(existing) || changed;
             changed = initializeCurrentInventoryModule(existing) || changed;
@@ -342,7 +344,7 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, name: builtin.name, author: builtin.author, layoutSpecification: builtin.layoutSpecification, resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources,
                     ...(id === SKILL_SCANNER_LAYOUT_ID ? { scannerWorkflow: builtin.scannerWorkflow, author: builtin.author } : {}),
-                    ...(id === 'entropiaflow.mining' ? { roles: builtin.roles, description: builtin.description, images: builtin.images } : {}) };
+                    ...(['entropiaflow.mining', 'entropiaflow.inventory-change'].includes(id) ? { roles: builtin.roles, description: builtin.description, images: builtin.images } : {}) };
             }
             // Upgrade unmodified copies of earlier built-in Definition templates.
             for (const layout of Object.values(existing.layouts) as StreamSavedLayout[]) {
@@ -356,7 +358,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = undefined;
                 }
             }
-            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
+            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;
@@ -389,7 +391,7 @@ class StandaloneStreamStorage {
     }
 
     async loadFavorites(): Promise<RoleFavorites> {
-        return (await this.area.get(FAVORITES_KEY)) ?? {};
+        return migrateInventoryChangeFavorites((await this.area.get(FAVORITES_KEY)) ?? {});
     }
 
     async saveFavorites(favorites: RoleFavorites): Promise<void> {
@@ -693,7 +695,8 @@ class StandaloneStreamStorage {
     }
 
     async loadOverlay(id: string): Promise<import('../../chrome-extension/src/stream/data').OverlayInstance | undefined> {
-        return await this.area.get(`overlay-instance:${id}`);
+        const overlay = await this.area.get(`overlay-instance:${id}`);
+        return overlay ? { ...overlay, definitionId: migrateInventoryChangeId(overlay.definitionId) } : overlay;
     }
 
     async saveLayout(layoutId: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.saveLayoutUnlocked(layoutId, layout), 'save-layout'); }
