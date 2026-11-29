@@ -1,3 +1,4 @@
+import { INVENTORY_CHANGE_ID, OLD_INVENTORY_CHANGE_ID, migrateInventoryChangeId } from '../../stream/inventoryChangeMigration'
 import Mustache from 'mustache';
 import { DiagnosticQueue, type Step } from '../../stream/queueDiagnostics';
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../stream/itemActionTiming';
@@ -548,7 +549,11 @@ class StreamDataBuilder {
             } else if (snapshotId) {
                 if (!/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid overlay snapshot');
                 source = await step('overlay-read', () => this.apiStorage.loadOverlay!(`remembered:${definitionId}:${snapshotId}`));
-                if (!source || source.definitionId !== definitionId) throw new Error('Remembered overlay is unavailable');
+                if (!source && definitionId === INVENTORY_CHANGE_ID) {
+                    source = await step('legacy-overlay-read', () => this.apiStorage.loadOverlay!(`remembered:${OLD_INVENTORY_CHANGE_ID}:${snapshotId}`));
+                }
+                if (source && migrateInventoryChangeId(source.definitionId) !== definitionId) throw new Error('Remembered overlay is unavailable');
+                if (!source && definitionId !== INVENTORY_CHANGE_ID) throw new Error('Remembered overlay is unavailable');
             }
             const overlay: OverlayInstance = source
                 ? { definitionId, state: structuredClone(Object.fromEntries(Object.entries(source.state).filter(([key]) => key !== 'layoutActionBusy'))), backgroundType: source.backgroundType }

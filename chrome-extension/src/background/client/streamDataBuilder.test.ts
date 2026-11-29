@@ -882,6 +882,54 @@ describe('remembered overlay instances', () => {
         if (!originalClone) delete (globalThis as any).structuredClone
     })
 
+    test('restores the Inventory Change snapshot saved under its former identifier', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const api = new MockApiStorage()
+        const id = 'entropiaflow.inventory-change'
+        const snapshot = '11111111-1111-1111-1111-111111111111'
+        const saved = new Map<string, any>([[`remembered:entropiaflow.hunter-items:${snapshot}`, { definitionId: 'entropiaflow.hunter-items', state: { filter: 'ore' }, backgroundType: 2 }]])
+        api.loadStreamMock.mockResolvedValue({ layouts: { [id]: { name: 'Inventory Change' } }, modules: [] } as any)
+        ;(api as any).loadOverlay = async (key: string) => saved.get(key)
+        ;(api as any).saveOverlay = async (key: string, value: any) => { saved.set(key, value) }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.initializeOverlay('new', id, undefined, snapshot)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.get('new')).toEqual({ definitionId: id, state: { filter: 'ore' }, backgroundType: 2 })
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
+
+    test('opens a fresh Inventory Change overlay when its remembered snapshot is missing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const id = 'entropiaflow.inventory-change'
+        api.loadStreamMock.mockResolvedValue({ layouts: { [id]: { name: 'Inventory Change' } }, modules: [] } as any)
+        ;(api as any).loadOverlay = async () => undefined
+        const saved = new Map<string, any>()
+        ;(api as any).saveOverlay = async (key: string, value: any) => { saved.set(key, value) }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.initializeOverlay('new', id, undefined, '11111111-1111-1111-1111-111111111111')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.get('new')).toEqual({ definitionId: id, state: {}, backgroundType: 0 })
+    })
+
     test('rejects an unavailable source and reports persistence failures', async () => {
         // ============================================================================
         // ARRANGE
