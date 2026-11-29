@@ -387,3 +387,22 @@ it('shows loading for queued and active item lookups', async () => {
     finish()
     await new Promise(resolve => setTimeout(resolve, 0))
 })
+
+
+it('formats case-delimited item types without changing saved values', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const metadata: any = { A: { user: { type: 'MiscTool' } }, B: { web: { item: { data: { value: { type: 'ArmorPlating' } } } } }, C: { user: { type: 'TTValue' } } }
+    const data: any = { traderItemMetadata: metadata, hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 3, auctionChanges: [], huntingDiff: ['A', 'B', 'C'].map((name, index) => ({ key: index, n: name, q: '1', v: '1', c: '' })) } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const view: any = Object.fromEntries(executeLayoutJavaScript(hunterLayout.formulaJavaScript, data).map(item => [item.name, item.value])).hunterView
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(Object.fromEntries(view.rows.map((row: any) => [row.n, row.type]))).toEqual({ A: 'Misc Tool', B: 'Armor Plating', C: 'TT Value' })
+    expect(metadata.A.user.type).toBe('MiscTool')
+    expect(metadata.B.web.item.data.value.type).toBe('ArmorPlating')
+})
