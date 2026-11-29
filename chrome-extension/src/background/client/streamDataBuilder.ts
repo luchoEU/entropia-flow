@@ -261,6 +261,7 @@ class StreamDataBuilder {
     }
     private readonly inventoryTypeAttempted = new Set<string>()
     private readonly inventoryTypeQueue: string[] = []
+    private readonly inventoryTypePending = new Set<string>()
     private inventoryTypeLoading = false
 
     private queueInventoryTypes(rows: unknown): void {
@@ -272,6 +273,7 @@ class StreamDataBuilder {
             const type = item?.user?.type || item?.web?.item?.data?.value?.type
             if (typeof type === 'string' && type.trim()) continue
             this.inventoryTypeAttempted.add(name)
+            this.inventoryTypePending.add(name)
             this.inventoryTypeQueue.push(name)
         }
         if (this.inventoryTypeLoading || !this.inventoryTypeQueue.length) return
@@ -281,6 +283,8 @@ class StreamDataBuilder {
                 while (this.inventoryTypeQueue.length) {
                     const name = this.inventoryTypeQueue.shift()!
                     try { await this.apiStorage.loadCrafterMaterial!(name, 'item') } catch { /* Keep unknown when the lookup fails. */ }
+                    this.inventoryTypePending.delete(name)
+                    this._isDirty = true
                     try { await this.updateState(STORAGE_VIEW_ITEMS) } catch { /* A later refresh can recover. */ }
                 }
             } finally { this.inventoryTypeLoading = false }
@@ -1101,6 +1105,7 @@ class StreamDataBuilder {
         }
         const hunterItems: any = moduleResults.outputs.hunterItems;
         if (requestedLayouts?.has('entropiaflow.inventory-change') || this._builderState.usedLayouts?.includes('entropiaflow.inventory-change')) this.queueInventoryTypes(hunterItems?.selectedOutput?.huntingDiff);
+        commonData.inventoryTypePending = Object.fromEntries([...this.inventoryTypePending].map(name => [name, true]));
         if (hunterItems && Object.prototype.hasOwnProperty.call(hunterItems, 'selectedOutput')) legacyValues.hunterItemsOutput = hunterItems.selectedOutput;
         if (hunterItems && typeof hunterItems.selectedError === 'string') legacyValues.hunterItemsError = hunterItems.selectedError;
         const traderOutput: any = moduleResults.outputs.traderInventory;

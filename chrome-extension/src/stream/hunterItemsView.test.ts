@@ -323,8 +323,10 @@ it('loads missing item types in the background and updates the layout', async ()
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect((first.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.rows[0].type).toBe('—')
-    expect((second.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.rows[0].type).toBe('Ore')
+    const firstView = (first.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView
+    expect(firstView.rows[0].typeLoading).toBe(true)
+    expect(renderHtmlTemplate(hunterLayout.htmlTemplate, { hunterView: firstView })).toContain('aria-label="Loading item type"')
+    expect((second.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.rows[0]).toMatchObject({ type: 'Ore', typeLoading: false })
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith('Ore', 'item')
 })
@@ -352,6 +354,36 @@ it('keeps unknown types on failed lookup without repeating requests', async () =
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect((result.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.rows[0].type).toBe('—')
+    expect((result.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.rows[0]).toMatchObject({ type: '—', typeLoading: false })
     expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('shows loading for queued and active item lookups', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const stream = createInitialStreamState()
+    stream.modules = [DEFAULT_HUNTER_ITEMS_MODULE, { id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 2; var huntingDeltaWithMarkup = 2; var auctionChanges = []; var huntingDiff = [{key: 1, n: "First", q: "1", v: "1", c: ""}, {key: 2, n: "Second", q: "1", v: "1", c: ""}];', dependencies: [] }, { id: 'inventorySettings', name: 'Settings', source: 'var markupSettings = {};', dependencies: [] }]
+    stream.hunterModuleId = 'hunterTest'
+    api.loadStreamMock.mockResolvedValue(stream)
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    const fetch = jest.fn(async () => { await pending })
+    ;(api as any).loadCrafterMaterial = fetch
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.inventory-change']))
+    const rows = (result.renderData.layoutData['entropiaflow.inventory-change'] as any).hunterView.rows
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(rows.map((row: any) => row.typeLoading)).toEqual([true, true])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    finish()
+    await new Promise(resolve => setTimeout(resolve, 0))
 })
