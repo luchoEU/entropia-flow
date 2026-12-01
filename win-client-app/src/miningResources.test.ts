@@ -239,6 +239,7 @@ it('credits unique loot only to one matching claim within its original radius', 
         expect(ambiguousHandled).toBe(true);
         expect(list.find(item => item.id === 'one')?.excavatedPed).toBe(0.04);
         expect(list.find(item => item.id === 'two')?.excavatedPed).toBeUndefined();
+        expect(list.find(item => item.id === 'two')?.excavationLongitude).toBeUndefined();
     } finally { (globalThis as any).Neutralino = previous; }
 });
 
@@ -432,5 +433,32 @@ it('retains reconciled claims across session resets', async () => {
         expect(archive).toHaveLength(2);
         expect(archive.find(item => item.claimId === '1')?.session).toBe('');
         expect(archive.find(item => item.id === 'new')?.session).toBe('next');
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+
+it('retains the first unambiguous excavation position in the all-time claim', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino, stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const claim = { id: 'drop', location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', finderName: '', type: 'Ore', depth: '', size: '', time: '2026-01-01T00:00:00Z', radius: 50 };
+    const loot = { id: 'one', name: 'Ore', valuePed: 1, location: 'Calypso', longitude: 'LON 120', latitude: 'LAT 130', time: Date.parse('2026-01-01T00:01:00Z') };
+    try {
+        await saveMiningResource(claim);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await creditMiningLoot(loot);
+        await creditMiningLoot({ ...loot, id: 'two', longitude: 'LON 125' });
+        await saveMiningClaim({ ...claim, id: 'claim:1', claimId: '1', dropId: 'drop' });
+        stored.set('mining-map-reset', 'new-session');
+        const archive = await loadMiningClaimArchive();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(archive).toHaveLength(1);
+        expect(archive[0]).toMatchObject({ claimId: '1', longitude: 'LON 100', excavationLongitude: 'LON 120', excavationLatitude: 'LAT 130' });
     } finally { (globalThis as any).Neutralino = previous; }
 });

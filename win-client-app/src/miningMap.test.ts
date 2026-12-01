@@ -1054,6 +1054,10 @@ it('filters claim dots by current session and resource on the displayed map', as
         const filter = root.querySelector<HTMLSelectElement>('[data-map-claim-filter]')!;
         const options = Array.from(filter.options).map(option => option.textContent);
         const all = root.querySelectorAll('.miner-map-claim-dot').length;
+        const initialDot = root.querySelector<HTMLElement>('.miner-map-claim-dot')!.style.left;
+        (view as any).claims[0] = { ...claim, excavationLongitude: 'LON 20000', excavationLatitude: 'LAT 20000' };
+        (view as any).paintMarker();
+        const excavatedDot = root.querySelector<HTMLElement>('.miner-map-claim-dot')!.style.left;
         filter.value = 'current'; filter.dispatchEvent(new dom.window.Event('change'));
         const current = root.querySelectorAll('.miner-map-claim-dot').length;
         filter.value = 'type:Ore'; filter.dispatchEvent(new dom.window.Event('change'));
@@ -1063,6 +1067,7 @@ it('filters claim dots by current session and resource on the displayed map', as
         // ============================================================================
         expect(options).toEqual(['All', 'Current', 'Oil', 'Ore']);
         expect([all, current, ore]).toEqual([2, 1, 1]);
+        expect(excavatedDot).not.toBe(initialDot);
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });
 

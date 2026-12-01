@@ -241,7 +241,8 @@ export class MiningMapView {
         for(const claim of claims) {
             if(this.claimFilter==='current' && claim.session!==this.claimSession)continue;
             if(this.claimFilter.startsWith('type:') && claim.type!==this.claimFilter.slice(5))continue;
-            const lon=/^LON\s+(\d+)$/i.exec(claim.longitude), lat=/^LAT\s+(\d+)$/i.exec(claim.latitude);
+            const excavatedLon=/^LON\s+(\d+)$/i.exec(claim.excavationLongitude ?? ''), excavatedLat=/^LAT\s+(\d+)$/i.exec(claim.excavationLatitude ?? '');
+            const lon=excavatedLon && excavatedLat ? excavatedLon : /^LON\s+(\d+)$/i.exec(claim.longitude), lat=excavatedLon && excavatedLat ? excavatedLat : /^LAT\s+(\d+)$/i.exec(claim.latitude);
             if(!lon || !lat)continue;
             const x=Number(lon[1])/262144, y=Number(lat[1])/262144;
             if(!tiles.some(tile=>x >= (tile.x-1)/level && x <= tile.x/level && y >= (tile.y-1)/level && y <= tile.y/level))continue;

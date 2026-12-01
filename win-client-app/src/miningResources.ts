@@ -7,7 +7,7 @@ export const MINING_RESOURCES_LAYOUT = {
     htmlTemplate: '<div class="mining-resources" data-mining-resources><div data-flow-drag-handle>Mining Resources</div><div data-mining-resources-list>Loading…</div></div>',
     cssTemplate: '.mining-resources{padding:8px;overflow:auto;height:100%;box-sizing:border-box}.mining-resource{padding:6px;border-bottom:1px solid #ffffff33}.mining-resource small{display:block;opacity:.8}',
 };
-export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; excavatedPed?: number; lootIds?: string[]; dropId?: string; claimId?: string }
+export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; excavatedPed?: number; excavationLongitude?: string; excavationLatitude?: string; lootIds?: string[]; dropId?: string; claimId?: string }
 const KEY = 'mining-resource-history';
 const ARCHIVE_KEY = 'mining-claim-archive';
 const MIGRATION_KEY = 'mining-resource-history-migrated';
@@ -47,6 +47,7 @@ function reconcile(list: MiningResource[]): MiningResource[] {
         if (matches.length !== 1) continue;
         const claim = matches[0];
         claim.depth ||= found.depth; claim.size ||= found.size; claim.radius ??= found.radius;
+        if ((!claim.excavationLongitude || !claim.excavationLatitude) && found.excavationLongitude && found.excavationLatitude) { claim.excavationLongitude = found.excavationLongitude; claim.excavationLatitude = found.excavationLatitude; }
         claim.location ||= found.location; claim.longitude ||= found.longitude; claim.latitude ||= found.latitude; claim.finderName ||= found.finderName; claim.time ||= found.time;
         const overlap = found.lootIds?.some(id => claim.lootIds?.includes(id));
         if (found.excavatedPed !== undefined && (claim.excavatedPed === undefined || !overlap)) claim.excavatedPed = Math.round(((claim.excavatedPed ?? 0) + found.excavatedPed) * 100) / 100;
@@ -125,9 +126,11 @@ export function creditMiningLoot(observation: MiningLootObservation, expectedGen
         if (matches.length > 1) return true;
         if (matches.length === 0) return false;
         const claim = matches[0];
+        if (!claim.excavationLongitude || !claim.excavationLatitude) { claim.excavationLongitude = observation.longitude; claim.excavationLatitude = observation.latitude; }
         claim.excavatedPed = Math.round(((claim.excavatedPed ?? 0) + observation.valuePed) * 100) / 100;
         claim.lootIds = [...(claim.lootIds ?? []), observation.id];
         await Neutralino.storage.setData(historyKey(token), JSON.stringify(list));
+        await archiveSession(token, list);
         return true;
     });
     writes = job.then(() => {}, () => {}); return job;
