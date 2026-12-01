@@ -9,6 +9,7 @@ export const MINING_RESOURCES_LAYOUT = {
 };
 export interface MiningResource { id: string; location: string; longitude: string; latitude: string; finderName: string; type: string; depth: string; size: string; time: string; radius?: number; excavated?: number; excavatedPed?: number; lootIds?: string[]; dropId?: string; claimId?: string }
 const KEY = 'mining-resource-history';
+const ARCHIVE_KEY = 'mining-claim-archive';
 const MIGRATION_KEY = 'mining-resource-history-migrated';
 let writes = Promise.resolve();
 function missing(error: unknown): boolean { const code = (error as { code?: string })?.code; return code === 'NE_ST_NOSTKEX' || code === 'NE_ST_NOSTDIR'; }
@@ -54,6 +55,27 @@ function reconcile(list: MiningResource[]): MiningResource[] {
     }
     return list;
 }
+export type ArchivedMiningClaim = MiningResource & { session: string };
+async function archiveSession(token: string, list: MiningResource[]): Promise<void> {
+    const stored = await readOptional(ARCHIVE_KEY);
+    const parsed = stored ? JSON.parse(stored) : [];
+    if (!Array.isArray(parsed)) throw new Error('Invalid mining claim archive');
+    const archive = parsed.filter((item: ArchivedMiningClaim) => item.session !== token);
+    const updated = JSON.stringify([...archive, ...list.map(item => ({ ...item, session: token }))]);
+    if (updated !== stored) await Neutralino.storage.setData(ARCHIVE_KEY, updated);
+}
+export function loadMiningClaimArchive(): Promise<ArchivedMiningClaim[]> {
+    const job = writes.then(async () => {
+        await prepareMiningResources();
+        const token = await miningResourceGeneration();
+        const list = await loadHistory(token);
+        await archiveSession(token, list);
+        const stored = JSON.parse(await readOptional(ARCHIVE_KEY));
+        return Array.isArray(stored) ? stored : [];
+    });
+    writes = job.then(() => {}, () => {});
+    return job;
+}
 export async function loadMiningResources(): Promise<MiningResource[]> {
     await prepareMiningResources();
     const token = await miningResourceGeneration();
@@ -61,7 +83,7 @@ export async function loadMiningResources(): Promise<MiningResource[]> {
     return token === await miningResourceGeneration() ? list : [];
 }
 export function saveMiningResource(resource: MiningResource, expectedGeneration?: string): Promise<void> {
-    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => { if (expectedGeneration !== undefined && current !== expectedGeneration) return; const list = await loadHistory(current); if (list.some(item => item.id === resource.id)) return; list.unshift(resource); reconcile(list); await Neutralino.storage.setData(historyKey(current), JSON.stringify(list)); });
+    const job = Promise.all([writes, miningResourceGeneration(), prepareMiningResources()]).then(async ([, current]) => { if (expectedGeneration !== undefined && current !== expectedGeneration) return; const list = await loadHistory(current); if (list.some(item => item.id === resource.id)) return; list.unshift(resource); reconcile(list); await Neutralino.storage.setData(historyKey(current), JSON.stringify(list)); await archiveSession(current, list); });
     writes = job.catch(() => {}); return job;
 }
 export function saveMiningClaim(resource: MiningResource, expectedGeneration?: string): Promise<void> {
@@ -72,6 +94,7 @@ export function saveMiningClaim(resource: MiningResource, expectedGeneration?: s
         list.unshift(resource);
         reconcile(list);
         await Neutralino.storage.setData(historyKey(current), JSON.stringify(list));
+        await archiveSession(current, list);
     });
     writes = job.catch(() => {}); return job;
 }
@@ -138,7 +161,6 @@ export class MiningLootTracker {
     private timer?: ReturnType<typeof setTimeout>;
     private processing = false;
     reading(reading?: MiningReading): void {
-        if (!reading) this.lastDrop = undefined;
         if (reading?.probeState === 'sending' && !this.sending) this.lastDrop = { reading, generation: miningResourceGeneration().catch(() => undefined) };
         this.sending = reading?.probeState === 'sending';
         if (!reading) this.positions = [];

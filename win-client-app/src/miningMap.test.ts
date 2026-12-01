@@ -1026,3 +1026,80 @@ it('restores views using native storage key limits', async () => {
     } finally { view.dispose(); (globalThis as any).document=previousDocument; (globalThis as any).Neutralino=previousNeutralino; dom.window.close(); }
 });
 
+
+
+it('filters claim dots by current session and resource on the displayed map', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document; (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 }); Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? ['maps/02_calypso/', 'maps/06_aris/'] : action === 'map-list' ? ['x1/01_01.jpg'] : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    const claim = { id: 'one', location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200', finderName: '', type: 'Ore', depth: '', size: '', time: '', session: 'old' };
+    try {
+        view.mount(root); view.setReading({ location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200' });
+        await new Promise(resolve => setTimeout(resolve, 30));
+        (view as any).claims = [claim, { ...claim, id: 'two', type: 'Oil', session: 'new' }, { ...claim, id: 'three', location: 'ARIS', type: 'Other' }];
+        (view as any).claimSession = 'new';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        (view as any).paintMarker();
+        const filter = root.querySelector<HTMLSelectElement>('[data-map-claim-filter]')!;
+        const options = Array.from(filter.options).map(option => option.textContent);
+        const all = root.querySelectorAll('.miner-map-claim-dot').length;
+        filter.value = 'current'; filter.dispatchEvent(new dom.window.Event('change'));
+        const current = root.querySelectorAll('.miner-map-claim-dot').length;
+        filter.value = 'type:Ore'; filter.dispatchEvent(new dom.window.Event('change'));
+        const ore = root.querySelectorAll('.miner-map-claim-dot').length;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(options).toEqual(['All', 'Current', 'Oil', 'Ore']);
+        expect([all, current, ore]).toEqual([2, 1, 1]);
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});
+
+
+it('marks the captured drop found when its claim arrives from the game log', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const { saveMiningClaim } = await import('./miningResources');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previousDocument = (globalThis as any).document, previousNeutralino = (globalThis as any).Neutralino, stored = new Map<string,string>();
+    (globalThis as any).document = dom.window.document;
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 }); Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? ['maps/02_calypso/'] : action === 'map-list' ? ['x1/01_01.jpg'] : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    const time = '2026-11-25T20:26:00Z';
+    try {
+        view.mount(root); view.setReading({ location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200', finderIdentity: 'finder' });
+        await new Promise(resolve => setTimeout(resolve, 30));
+        view.setProbeActive(true, true, { start: time, end: time });
+        view.setProbeActive(false, false, undefined, false, true);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await saveMiningClaim({ id: 'claim:1', claimId: '1', dropId: `${time}|finder`, location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200', finderName: '', type: 'Ore', depth: '', size: '', time });
+        await (view as any).refreshClaims();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const circle = root.querySelector('.miner-map-circle.history')!;
+        expect(circle.classList.contains('found')).toBe(true);
+        expect(circle.classList.contains('empty')).toBe(false);
+        expect(root.querySelectorAll('.miner-map-claim-dot')).toHaveLength(1);
+    } finally { view.dispose(); (globalThis as any).document = previousDocument; (globalThis as any).Neutralino = previousNeutralino; dom.window.close(); }
+});

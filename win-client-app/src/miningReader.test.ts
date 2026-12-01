@@ -275,8 +275,8 @@ it('records a found resource against the first sending frame', async () => {
     // ARRANGE
     // ============================================================================
     const previous = (globalThis as any).Neutralino;
-    let stored = '';
-    (globalThis as any).Neutralino = { storage: { getData: async () => stored, setData: async (_: string, value: string) => { stored = value; } } };
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => stored.get(key) || '', setData: async (key: string, value: string) => { stored.set(key, value); } } };
     const { MiningView } = await import('./miningReader');
     const events: any[] = [];
     const view = new MiningView(undefined, undefined, () => {}, (active, detected, interval, found) => events.push({active, detected, interval, found}));
@@ -293,7 +293,7 @@ it('records a found resource against the first sending frame', async () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        const resources = JSON.parse(stored);
+        const resources = JSON.parse(stored.get('mining-resource-history')!);
         expect(resources).toHaveLength(1);
         expect(resources[0]).toMatchObject({ longitude: 'LON 100', latitude: 'LAT 200', type: 'Aether Dust', depth: '344 m', size: 'Minimal (1)' });
         expect(events.map(event => [event.active, event.detected, event.found])).toEqual([[true,true,false], [true,false,false], [false,false,true], [false,false,false]]);

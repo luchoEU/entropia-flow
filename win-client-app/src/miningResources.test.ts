@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { creditMiningLoot, observeMiningLoot, MiningLootTracker, loadMiningResources, saveMiningResource, saveMiningClaim, parseMiningClaim, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
+import { creditMiningLoot, observeMiningLoot, MiningLootTracker, loadMiningResources, loadMiningClaimArchive, saveMiningResource, saveMiningClaim, parseMiningClaim, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
 
 it('reconciles joined OCR names in either order and repairs saved duplicates', async () => {
     // ============================================================================
@@ -71,6 +71,7 @@ it('associates claim log messages with the latest observed drop', async () => {
         tracker.reading({ location: 'Calypso', longitude: 'LON 10', latitude: 'LAT 20', finderName: 'Finder', probeState: 'sending', captureEnd: '2026-11-25T20:25:00Z' });
         tracker.reading({ location: 'Calypso', longitude: 'LON 10', latitude: 'LAT 20', finderName: 'Finder', probeState: 'empty' });
         tracker.reading({ location: 'Calypso', longitude: 'LON 30', latitude: 'LAT 40', finderName: 'Finder', probeState: 'sending', captureEnd: '2026-11-25T20:26:00Z' });
+        tracker.reading(undefined);
         // ============================================================================
         // ACT
         // ============================================================================
@@ -406,4 +407,30 @@ it('waits for delayed radar and claim readings and drops pending loot on reset',
         expect(JSON.parse(stored.get('mining-resource-history')!)[0].excavatedPed).toBe(1);
         expect((await loadMiningResources())[0].excavatedPed).toBeUndefined();
     } finally { tracker.dispose(); (globalThis as any).Neutralino = previous; }
+});
+
+
+it('retains reconciled claims across session resets', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino, stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const found = { id: 'drop', location: 'Calypso', longitude: 'LON 12', latitude: 'LAT 34', finderName: 'Finder', type: 'Ore', depth: '', size: '', time: '2026-11-25T20:26:00Z' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await saveMiningResource(found);
+        await saveMiningClaim({ ...found, id: 'claim:1', claimId: '1', dropId: 'drop' });
+        stored.set('mining-map-reset', 'next');
+        await saveMiningResource({ ...found, id: 'new', type: 'Oil' });
+        const archive = await loadMiningClaimArchive();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(archive).toHaveLength(2);
+        expect(archive.find(item => item.claimId === '1')?.session).toBe('');
+        expect(archive.find(item => item.id === 'new')?.session).toBe('next');
+    } finally { (globalThis as any).Neutralino = previous; }
 });
