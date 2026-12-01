@@ -5224,14 +5224,14 @@ test.each([false, true])('holds hunting return and its tooltip across refreshes 
     // ASSERT
     // ============================================================================
     expect(first.return_).toBe('66.67%')
-    expect(first.dpp).toBe('1.87')
-    expect(sameSnapshot.dpp).toBe('1.87')
-    expect(sameSnapshot.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
-    expect(revisedHistory.dpp).toBe('1.87')
-    expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
-    expect(refreshed.dpp).toBe('1.87')
+    expect(first.dpp).toBe('2.80')
+    expect(sameSnapshot.dpp).toBe('2.80')
+    expect(sameSnapshot.afterDecay).toBeCloseTo(2800 / (2.8 * 100))
+    expect(revisedHistory.dpp).toBe('2.80')
+    expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (2.8 * 100))
+    expect(refreshed.dpp).toBe('2.80')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
-    expect(next.return_).toBe('28.59%')
+    expect(next.return_).toBe('33.33%')
     expect(reset.return_).toBe('')
 })
 
@@ -5689,4 +5689,44 @@ test('does not revoke inventory ownership for a cancelled layout calculation', a
     // ============================================================================
     await expect(result).rejects.toMatchObject({ name: 'AbortError' })
     expect(markExposed).not.toHaveBeenCalled()
+})
+
+test('keeps calculation session state only while its overlay is open', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const saved = new Map<string, any>()
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ usedLayouts: ['demo'], layouts: { demo: { name: 'Demo', formulaJavaScript: "var value = typeof sessionValue === 'string' ? sessionValue : 'initial'; return { value: value, __sessionStateUpdates: { sessionValue: 'updated' } };" } }, modules: [] })
+    api.loadOverlay = async (id: string) => saved.get(id)
+    api.saveOverlay = jest.fn(async (id: string, value: any) => { saved.set(id, JSON.parse(JSON.stringify(value))) })
+    const builder = new StreamDataBuilder(api) as any
+    let published: any
+    builder.onDataChanged = async (_variables: any, data: any) => { published = data }
+    const calculate = async () => { builder._isDirty = true; await builder.tick(); return published }
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['demo'])
+    await builder.registerOverlay('one', 'demo')
+    api.saveOverlay.mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = await calculate()
+    const priorSession = builder._overlaySessionState.get('one')
+    builder.unregisterOverlay('one')
+    const afterClose = builder._overlaySessionState.has('one')
+    await builder.registerOverlay('one', 'demo')
+    const freshSession = builder._overlaySessionState.get('one')
+    const reopened = await calculate()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first.layoutData['overlay:one'].value).toBe('updated')
+    expect(priorSession).toEqual({ sessionValue: 'updated' })
+    expect(afterClose).toBe(false)
+    expect(freshSession).toEqual({})
+    expect(reopened.layoutData['overlay:one'].value).toBe('updated')
+    expect(saved.get('one').state.sessionValue).toBeUndefined()
+    expect(api.saveOverlay).not.toHaveBeenCalled()
 })

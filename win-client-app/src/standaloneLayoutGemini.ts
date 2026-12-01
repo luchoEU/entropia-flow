@@ -19,6 +19,8 @@ const interactionReference = {
 
 A layout calculation can persist per-overlay state by returning __stateUpdates, an object whose values are strings or null to clear a key. For example: return { displayed: String(count), __stateUpdates: { savedCount: String(count) } };. Saved keys are available as variables to later calculations and survive restart. Only the originating overlay changes; preview and validation do not save. Unchanged values cause no write. Requests must converge after recalculation; invalid or non-converging updates and storage failures are reported as layout errors. Guard updates using the previously saved state to avoid loops.
 
+A layout calculation can return __sessionStateUpdates with the same string-or-null update rules for temporary per-overlay values. These values take precedence over durable state and are cleared when the overlay closes or the client restarts.
+
 A calculation may also return __reuseWithinRefresh: true if sharing its result between overlays with identical inputs for one refresh is safe. This samples time-dependent values once for the shared result. State update requests are still applied independently to each overlay. The runtime checks input safety and may calculate separately; do not use the flag when a separate calculation per overlay is required.
 
 To initialize an extra overlay-state string without losing whitespace, set data-state-extra-key to its key, data-state-extra-format="json-string", and data-state-extra-value to the JSON-encoded string. A malformed value is ignored.

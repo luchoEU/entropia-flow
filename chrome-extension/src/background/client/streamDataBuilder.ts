@@ -332,6 +332,7 @@ class StreamDataBuilder {
     private _overlayInstances: Record<string, OverlayInstance> = {}
     private readonly _overlayActionBusy = new Map<string, string>()
     private _activeOverlays = new Set<string>()
+    private _overlaySessionState = new Map<string, Record<string, string | null>>()
     private _overlayWrites: Promise<void> = Promise.resolve()
     private readonly _overlayDiagnostics = new DiagnosticQueue('overlay-mutation')
     private _unsavedOverlays = new Map<string, OverlayInstance>()
@@ -512,7 +513,7 @@ class StreamDataBuilder {
             await this.prepareLayoutSources(undefined, new Set([definitionId]));
             const loaded = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
             const existing = loaded ? { ...loaded, state: Object.fromEntries(Object.entries(loaded.state).filter(([key]) => key !== 'layoutActionBusy')) } : undefined;
-            if (existing?.definitionId === definitionId) { await this.ensureConversation(existing.state.conversationTarget); this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
+            if (existing?.definitionId === definitionId) { await this.ensureConversation(existing.state.conversationTarget); this._overlayInstances[id] = existing; this._overlaySessionState.set(id, {}); this._activeOverlays.add(id); this._isDirty = true; return; }
             const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
                 definitionId, state: initialState ? Object.fromEntries(Object.entries(initialState).filter(([key]) => key !== 'layoutActionBusy')) : {}, backgroundType: 0,
             };
@@ -521,6 +522,7 @@ class StreamDataBuilder {
             await this.ensureConversation(overlay.state.conversationTarget);
             this._overlayInstances[id] = overlay;
             this._unsavedOverlays.delete(id);
+            this._overlaySessionState.set(id, {});
             this._activeOverlays.add(id);
             this._isDirty = true;
         }, 'register');
@@ -546,7 +548,7 @@ class StreamDataBuilder {
         }
     }
 
-    public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
+    public unregisterOverlay(id: string): void { this._overlaySessionState.delete(id); this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
 
     private clientOverlayDefinition(id: string): StreamSavedLayout | undefined {
         const client = (this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts).find(layout => layout.id === id);
@@ -594,6 +596,7 @@ class StreamDataBuilder {
             await this.ensureConversation(overlay.state.conversationTarget);
             this._overlayInstances[id] = overlay;
             this._unsavedOverlays.delete(id);
+            this._overlaySessionState.set(id, {});
             this._activeOverlays.add(id);
             this._isDirty = true;
         }, 'initialize');
@@ -1177,7 +1180,7 @@ class StreamDataBuilder {
         for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
             if (!this._activeOverlays.has(overlayId)) continue;
             const definition = layouts[overlay.definitionId] ?? this.clientOverlayDefinition(overlay.definitionId);
-            if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: { ...overlay.state, ...(this._overlayActionBusy.has(overlayId) ? { layoutActionBusy: this._overlayActionBusy.get(overlayId) } : {}) }, backgroundType: overlay.backgroundType }, overlay.definitionId]);
+            if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: { ...overlay.state, ...this._overlaySessionState.get(overlayId), ...(this._overlayActionBusy.has(overlayId) ? { layoutActionBusy: this._overlayActionBusy.get(overlayId) } : {}) }, backgroundType: overlay.backgroundType }, overlay.definitionId]);
         }
         // Producers run before consumers so subscriptions see current data;
         // self-inspection uses the last completed snapshot.
@@ -1348,50 +1351,56 @@ class StreamDataBuilder {
             const overlayId = id.startsWith('overlay:') ? id.slice(8) : undefined;
             const originalOverlay = overlayId ? this._overlayInstances[overlayId] : undefined;
             const originalState = dataSnapshot(originalOverlay?.state);
-            let nextState = { ...state };
+            const originalSession = overlayId ? this._overlaySessionState.get(overlayId) : undefined;
+            let nextSession = { ...originalSession };
+            let nextDurable = { ...(originalOverlay?.state ?? state) };
             let stateChanged = false;
+            let sessionChanged = false;
             for (let pass = 0; ; pass++) {
-                const request = layoutVariables.find(variable => variable.name === '__stateUpdates');
-                layoutVariables = layoutVariables.filter(variable => variable.name !== '__stateUpdates');
-                if (layoutVariables.some(variable => variable.name === '!error')) { stateChanged = false; break; }
-                if (!request) break;
-                const updates = request.value;
-                if (!updates || typeof updates !== 'object' || Array.isArray(updates) || Object.entries(updates).some(([name, value]) => !name || name === '__proto__' || name === 'constructor' || name === 'prototype' || (typeof value !== 'string' && value !== null))) {
+                const durableRequest = layoutVariables.find(variable => variable.name === '__stateUpdates');
+                const sessionRequest = layoutVariables.find(variable => variable.name === '__sessionStateUpdates');
+                layoutVariables = layoutVariables.filter(variable => variable.name !== '__stateUpdates' && variable.name !== '__sessionStateUpdates');
+                if (layoutVariables.some(variable => variable.name === '!error')) { stateChanged = false; sessionChanged = false; break; }
+                const requests = [durableRequest, sessionRequest].filter(Boolean);
+                if (!requests.length) break;
+                if (requests.some(request => !request!.value || typeof request!.value !== 'object' || Array.isArray(request!.value) || Object.entries(request!.value).some(([name, value]) => !name || name === '__proto__' || name === 'constructor' || name === 'prototype' || (typeof value !== 'string' && value !== null)))) {
                     layoutVariables = [{ name: '!error', value: 'Invalid layout state updates: expected an object of string or null values.' }];
-                    stateChanged = false;
-                    break;
+                    stateChanged = false; sessionChanged = false; break;
                 }
                 if (!overlayId || validatingId || !originalOverlay || !this._activeOverlays.has(overlayId) || !this._activeRefresh || signal !== this._activeRefresh.signal) break;
-                const changed = Object.entries(updates).filter(([name, value]) => value === null ? nextState[name] != null : nextState[name] !== value);
-                if (!changed.length) break;
+                const durableChanges = Object.entries(durableRequest?.value ?? {}).filter(([name, value]) => value === null ? nextDurable[name] != null : nextDurable[name] !== value);
+                const sessionChanges = Object.entries(sessionRequest?.value ?? {}).filter(([name, value]) => value === null ? nextSession[name] !== null : nextSession[name] !== value);
+                if (!durableChanges.length && !sessionChanges.length) break;
                 if (pass >= 8) {
                     layoutVariables = [{ name: '!error', value: 'Layout state updates did not converge.' }];
-                    stateChanged = false;
-                    break;
+                    stateChanged = false; sessionChanged = false; break;
                 }
-                nextState = { ...nextState, ...Object.fromEntries(changed) };
-                stateChanged = true;
-                layoutVariables = await this.getLayoutVariables({ ...backComputed, ...nextState }, layout, undefined, currentIndex, signal);
+                if (durableChanges.length) { nextDurable = { ...nextDurable, ...Object.fromEntries(durableChanges) }; stateChanged = true; }
+                if (sessionChanges.length) { nextSession = { ...nextSession, ...Object.fromEntries(sessionChanges) }; sessionChanged = true; }
+                layoutVariables = await this.getLayoutVariables({ ...backComputed, ...nextDurable, ...nextSession }, layout, undefined, currentIndex, signal);
                 layoutVariables = layoutVariables.filter(variable => variable.name !== '__reuseWithinRefresh');
             }
-            if (stateChanged && overlayId && originalOverlay) {
+            if ((stateChanged || sessionChanged) && overlayId && originalOverlay) {
                 try {
                     await this.mutateOverlay(async step => {
                         this.throwIfCancelled(signal);
                         const current = this._overlayInstances[overlayId];
-                        if (!this._activeOverlays.has(overlayId) || current !== originalOverlay || current.definitionId !== definitionId || dataSnapshot(current.state) !== originalState || (this._builderState.layouts?.[definitionId] ?? this.clientOverlayDefinition(definitionId))?.formulaJavaScript !== source) throw new Error('Layout state update became stale.');
-                        if (!this.apiStorage.saveOverlay) throw new Error('Overlay storage is unavailable.');
-                        const { layoutActionBusy: _transient, ...persistedState } = nextState;
-                        const next = { ...current, state: persistedState };
-                        await step('overlay-save', () => this.apiStorage.saveOverlay!(overlayId, next));
-                        if (signal?.aborted || this.signal?.aborted || this._overlayInstances[overlayId] !== current || !this._activeOverlays.has(overlayId)) {
-                            await step('overlay-restore', () => this.apiStorage.saveOverlay!(overlayId, this._overlayInstances[overlayId] ?? current));
-                            this.throwIfCancelled(signal);
-                            throw new Error('Layout state update became stale.');
+                        if (!this._activeOverlays.has(overlayId) || current !== originalOverlay || this._overlaySessionState.get(overlayId) !== originalSession || current.definitionId !== definitionId || dataSnapshot(current.state) !== originalState || (this._builderState.layouts?.[definitionId] ?? this.clientOverlayDefinition(definitionId))?.formulaJavaScript !== source) throw new Error('Layout state update became stale.');
+                        if (stateChanged) {
+                            if (!this.apiStorage.saveOverlay) throw new Error('Overlay storage is unavailable.');
+                            const { layoutActionBusy: _transient, ...persistedState } = nextDurable;
+                            const next = { ...current, state: persistedState };
+                            await step('overlay-save', () => this.apiStorage.saveOverlay!(overlayId, next));
+                            if (signal?.aborted || this.signal?.aborted || this._overlayInstances[overlayId] !== current || !this._activeOverlays.has(overlayId) || this._overlaySessionState.get(overlayId) !== originalSession) {
+                                await step('overlay-restore', () => this.apiStorage.saveOverlay!(overlayId, this._overlayInstances[overlayId] ?? current));
+                                this.throwIfCancelled(signal);
+                                throw new Error('Layout state update became stale.');
+                            }
+                            this._overlayInstances[overlayId] = next;
+                            this._dirty = true;
                         }
-                        this._overlayInstances[overlayId] = next;
-                        state = nextState;
-                        this._dirty = true;
+                        if (sessionChanged) this._overlaySessionState.set(overlayId, nextSession);
+                        state = { ...nextDurable, ...nextSession };
                     }, 'change-state');
                 } catch (error) {
                     if (error?.name === 'AbortError') throw error;
