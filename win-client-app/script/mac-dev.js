@@ -68,7 +68,7 @@ try {
     fs.writeFileSync(path.join(loginBundle, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.login</string><key>CFBundleName</key><string>Entropia Sign In</string><key>CFBundleExecutable</key><string>AccountLogin</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n');
     run('npm', ['run', 'stream-types'], extension);
     const webpack = path.join(extension, 'node_modules', '.bin', 'webpack');
-    run(webpack, ['--config', 'webpack.stream.dev.js'], extension);
+    run(webpack, ['--config', 'webpack.stream.dev.js', '--devtool', 'source-map'], extension);
     run(webpack, ['--config', 'webpack.standalone.js'], extension);
     fs.cpSync(path.join(extension, 'dist.win', 'stream'), path.join(client, 'resources', 'stream', 'stream'), { recursive: true, force: true });
     run('npm', ['run', 'build'], client, { ...process.env, ENTROPIA_DEVELOPMENT_BUILD: '1' });

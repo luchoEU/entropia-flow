@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.4.1 | **Last modified:** 2026-11-19
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.5.0 | **Last modified:** 2026-12-03
 
 ## Purpose and scope
 
@@ -47,6 +47,8 @@ The client is a local development build for the current Mac. Public distribution
 - Measure local rebuild and launch time and report the result. Cover platform adapters and shared behavior with meaningful automated tests.
 
 ## Window process memory
+
+- Keep the Mac development overlay bundle's source map separate from its executable script so normal window loads do not embed the map. Retain the map for debugging and preserve layout behavior.
 
 - Keep the memory overhead of supervising macOS overlay and editor windows low as their number grows. Avoid retaining a separate Node.js launcher and `open -W` process for the lifetime of each window; use a shared or lightweight lifecycle mechanism that reliably detects the actual application exit. Preserve independently addressable window identities, prepared-bundle reservation, cleanup, window close behavior, crash handling, and client shutdown and restoration. Never reuse a reserved bundle while its application may still be running.
 - Measure process counts and memory before and after with the same number and configuration of overlays, identifying the metric and its limitations. Verify multiple concurrent windows, normal and abnormal exits, launch failures, reservation reuse, and full client shutdown with automated tests and on macOS. Report any remaining per-window application memory separately from supervisor overhead.
