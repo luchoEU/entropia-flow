@@ -154,7 +154,7 @@ For craftable ingredients, list matching blueprints from the loaded catalog and 
 
 ### Recipe editing
 
-Initialize a draft from effective recipe materials. Support material-name suggestions, quantity changes, add, remove, reorder, Save, Cancel, and Reset to web recipe. Validate nonempty names, unique names, finite nonnegative quantities, and at least one positive requirement. Invalid drafts must not update the saved recipe. Save persists through shared `blueprintsAtom`; refresh must preserve it. Reset removes only local recipe overrides.
+Initialize an independent editable draft from effective recipe materials, including when the source data is read-only. Adding, removing, reordering, or changing draft materials must not mutate the source recipe or raise a read-only property error. Support material-name suggestions, quantity changes, add, remove, reorder, Save, Cancel, and Reset to web recipe. Validate nonempty names, unique names, finite nonnegative quantities, and at least one positive requirement. Invalid drafts must not update the saved recipe. Save persists through shared `blueprintsAtom`; refresh must preserve it. Reset removes only local recipe overrides.
 
 ### Crafting sessions
 

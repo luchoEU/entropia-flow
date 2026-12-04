@@ -28,7 +28,7 @@ function reactElementToVNode(reactElement: JSX.Element, parentSvg = false): VNod
     delete snabbdomProps.props.children;
     delete snabbdomProps.props.style;
     for (const [name, value] of Object.entries(snabbdomProps.props)) {
-      if (isSvg || name.startsWith('data-') || name.startsWith('aria-')) {
+      if (isSvg || (type === 'input' && name === 'list') || name.startsWith('data-') || name.startsWith('aria-')) {
         snabbdomProps.attrs![name === 'className' ? 'class' : name] = value as string;
         delete snabbdomProps.props[name];
       }

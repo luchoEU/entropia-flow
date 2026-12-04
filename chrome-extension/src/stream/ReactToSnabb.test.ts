@@ -11,6 +11,35 @@ import { parseHtmlToReact } from './domParser'
 import { renderHtmlTemplate, getUsedVariablesInTemplate } from './template'
 
 describe('React to Snabbdom conversion', () => {
+    it('reproduces the read-only input list property', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = document.createElement('input')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const assign = () => { (input as any).list = 'materials' }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(assign).toThrow(TypeError)
+    })
+    it('renders input list as an attribute so material suggestions work', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const element = parseHtmlToReact('<input list="materials">') as React.ReactElement
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const vnode = reactElementToVNode(element)!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(vnode.data?.attrs?.list).toBe('materials')
+        expect(vnode.data?.props?.list).toBeUndefined()
+    })
     it('reproduces why assigning the SVG viewBox as a property fails', () => {
         // ============================================================================
         // ARRANGE

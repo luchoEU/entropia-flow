@@ -7,7 +7,7 @@ A layout definition is reusable content and metadata. An overlay is an independe
 
 ## Rendering
 
-- Render and update inline SVG elements and their attributes, including `viewBox`, without assigning read-only DOM properties. Preserve SVG namespaces and ordinary HTML controls.
+- Render and update inline SVG elements and their attributes, including `viewBox`, without assigning read-only DOM properties. Preserve SVG namespaces and ordinary HTML controls. Render an input's `list` as an HTML attribute so its datalist association works without assigning the read-only DOM property.
 - Verify initial rendering and updates through the client renderer.
 
 ## Definition and overlay fields
