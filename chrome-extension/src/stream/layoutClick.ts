@@ -48,6 +48,7 @@ export type LayoutStreamAction = { type: string; name: string; value?: string; u
 type ActionOptions = { valueState?: string; unitState?: string; guardState?: string; clearState?: string }
 const pending = new WeakMap<HTMLElement, Map<string, unknown>>()
 const revisions = new WeakMap<HTMLElement, Map<string, number>>()
+const dismissedErrors = new WeakMap<HTMLElement, Map<string, string>>()
 const overflowObservers = new WeakMap<HTMLElement, ResizeObserver>()
 
 /** Layouts can opt any single-line preview into overflow-dependent controls. */
@@ -77,7 +78,7 @@ function remember(root: HTMLElement, key: string, value: unknown): void {
 }
 export function pendingLayoutValue(root: HTMLElement, key: string): unknown { return pending.get(root)?.get(key) }
 export function layoutStateRevision(root: HTMLElement, key: string): number { return revisions.get(root)?.get(key) ?? 0 }
-export function resetPendingLayoutState(root: HTMLElement): void { pending.delete(root); revisions.delete(root) }
+export function resetPendingLayoutState(root: HTMLElement): void { pending.delete(root); revisions.delete(root); dismissedErrors.delete(root) }
 
 /** Restore focus only when the previously focused grouped control was replaced. */
 export function restoreReplacementFocus(root: HTMLElement, previous: HTMLElement | null): void {
@@ -91,6 +92,16 @@ export function restoreReplacementFocus(root: HTMLElement, previous: HTMLElement
 }
 
 export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) => void, action?: (action: LayoutStreamAction, options?: ActionOptions) => void): void {
+    const dismissed = dismissedErrors.get(root) ?? new Map<string, string>()
+    dismissedErrors.set(root, dismissed)
+    const errors = Array.from(root.querySelectorAll<HTMLElement>('[data-dismissible-error]'))
+    for (const key of dismissed.keys()) if (!errors.some(error => error.dataset.dismissibleError === key)) dismissed.delete(key)
+    for (const error of errors) {
+        const key = error.dataset.dismissibleError ?? ''
+        const message = error.querySelector('[data-error-message]')?.textContent ?? ''
+        if (dismissed.get(key) === message) error.hidden = true
+        else dismissed.delete(key)
+    }
     const applyHistoryState = (value: string) => {
         const expanded = new Set(value.split(',').filter(Boolean))
         root.querySelectorAll<HTMLElement>('[data-local-history-toggle]').forEach(toggle => {
@@ -158,9 +169,15 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         dispatch('set-input:' + JSON.stringify({ key: 'crafterRecipeDraft', value }))
     }
     root.onclick = event => {
-        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle], [data-positive-number-state], [data-crafter-recipe-action]') as HTMLElement | null
+        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle], [data-positive-number-state], [data-crafter-recipe-action], [data-dismiss-error]') as HTMLElement | null
         if (!clickable || !root.contains(clickable)) return
-        if (clickable.dataset.crafterRecipeAction) {
+        if (clickable.dataset.dismissError !== undefined) {
+            const error = clickable.closest<HTMLElement>('[data-dismissible-error]')
+            if (!error) return
+            dismissed.set(error.dataset.dismissibleError ?? '', error.querySelector('[data-error-message]')?.textContent ?? '')
+            error.hidden = true
+            if (clickable.dataset.dismissState) dispatch('set-input:' + JSON.stringify({ key: clickable.dataset.dismissState, value: '' }))
+        } else if (clickable.dataset.crafterRecipeAction) {
             const rows = crafterDraft(), operation = clickable.dataset.crafterRecipeAction
             const index = Number(clickable.dataset.crafterIndex)
             if (operation === 'add') rows.push({ name: '', quantity: '1' })
@@ -247,6 +264,7 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
         if (input.dataset.crafterField) { saveCrafterDraft(crafterDraft()); return }
+        dismissed.delete('calculator')
         if (input.dataset.positiveNumberField !== undefined) input.setCustomValidity('')
         const key = input.dataset.stateInput
         if (key) { remember(root, key, input.value); dispatch((input.dataset.localState === 'true' ? 'set-local-input:' : 'set-input:') + JSON.stringify({ key, value: input.value })) }

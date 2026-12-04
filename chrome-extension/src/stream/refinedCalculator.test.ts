@@ -59,6 +59,35 @@ describe('refined calculator', () => {
         expect(results).toEqual(['8', '80'].map(value => calculateRefined(recipe, markups, value)))
     })
 
+    it('dismisses errors independently and shows later errors', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const roots = [document.createElement('div'), document.createElement('div')]
+        const dispatch = jest.fn()
+        const render = (root: HTMLElement, error: string) => {
+            root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { refinedError: error })
+            bindLayoutClick(root, dispatch)
+        }
+        roots.forEach(root => render(root, 'Save failed'))
+        const button = roots[0].querySelector<HTMLButtonElement>('[aria-label="Dismiss error"]')!
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        button.click()
+        render(roots[0], 'Save failed')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(roots[0].querySelector<HTMLElement>('[data-dismissible-error]')!.hidden).toBe(true)
+        expect(roots[1].querySelector<HTMLElement>('[data-dismissible-error]')!.hidden).toBe(false)
+        expect(dispatch).toHaveBeenCalledWith('set-input:' + JSON.stringify({ key: 'streamActionError', value: '' }))
+        render(roots[0], '')
+        render(roots[0], 'Save failed')
+        expect(roots[0].querySelector<HTMLElement>('[data-dismissible-error]')!.hidden).toBe(false)
+    })
+
     it('validates the markup draft while editing', () => {
         // ============================================================================
         // ARRANGE
