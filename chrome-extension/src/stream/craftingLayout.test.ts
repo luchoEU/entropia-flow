@@ -37,7 +37,22 @@ describe('Crafting layout', () => {
         // ============================================================================
         expect(result).toMatchObject({ craftingCount: 2, craftingFailedCount: 1, craftingValid: false, craftingReturnTip: 'Loot: 1.41 PED / Cycle: Unavailable' })
         expect(refreshed).toMatchObject({ craftingCount: 2, craftingFailedCount: 1, craftingValid: true })
-        expect(unclassified).toMatchObject({ craftingFailedCount: 1, craftingUnclassifiedCount: 1 })
+        expect(unclassified).toMatchObject({ craftingSuccessCount: 1, craftingNearCount: 0, craftingFailedCount: 1, craftingUnclassifiedCount: 1, craftingSuccess: '—' })
+    })
+    it('does not calculate a success rate for an unknown outcome with a known product', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', product: 'Widget', outcome: 'success', loot: 1 }, { id: '2', product: 'Widget', outcome: 'unknown', loot: 1 }] }, currentInventory: { snapshotTime: 3 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values).toMatchObject({ craftingSuccess: '—', craftingSuccessCount: 1, craftingNearCount: 0, craftingUnclassifiedCount: 1 })
     })
     it('preserves total loot when a click cost or inventory data is unavailable', () => {
         // ============================================================================

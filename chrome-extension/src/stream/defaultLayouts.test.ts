@@ -1047,6 +1047,32 @@ it('keeps Crafter filters and drafts specific to each overlay state', () => {
     expect(second.crafterDraftRows[0].name).toBe('Oil')
 })
 
+it('loads missing local recipe item values and uses cached values behind partial overrides', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const context = { crafterSelected: 'Widget Blueprint', crafterSource: { catalog: ['Widget Blueprint'], blueprints: { 'Widget Blueprint': { user: { materials: [{ name: 'Ore', quantity: '2' }] } } } }, traderItemMetadata: {} }
+    const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const missing = calculate(context)
+    const cached = calculate({ ...context, traderItemMetadata: { Ore: { user: { type: 'Metal' }, web: { item: { data: { value: { value: 0.1 } } } } } } })
+    const overridden = calculate({ ...context, traderItemMetadata: { Ore: { user: { value: 0.3 }, web: { item: { data: { value: { value: 0.1 } } } } } } })
+    const failed = calculate({ ...context, traderItemMetadata: { Ore: { web: { item: { errors: [{ message: 'Unavailable' }] } } } } })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(missing.crafterMaterials[0].autoLoadItem).toBe(true)
+    expect(renderHtmlTemplate(layout.htmlTemplate!, missing)).toContain('data-crafter-item-autoload')
+    expect(cached.crafterTT).toBe('0.20')
+    expect(cached.crafterMaterials[0].autoLoadItem).toBe(false)
+    expect(overridden.crafterTT).toBe('0.60')
+    expect(failed.crafterMaterials[0]).toMatchObject({ autoLoadItem: false, itemLoadFailed: true })
+    expect(renderHtmlTemplate(layout.htmlTemplate!, failed)).toContain('Retry loading Ore')
+})
+
 it('recalculates a Crafter material markup draft without changing shared data', () => {
     // ============================================================================
     // ARRANGE

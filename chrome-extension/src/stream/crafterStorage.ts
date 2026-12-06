@@ -258,16 +258,28 @@ export function updateCrafterItem<T extends { map: Record<string, any> }>(state:
     return { ...state, map: { ...state.map, [name]: { ...item, markup: item.markup ?? {}, user } } }
 }
 
+const pendingCrafterMaterialLoads = new Map<string, Promise<any>>()
+
 /** Load an item's web data while preserving cached results on failure. */
 export async function loadCrafterMaterial<T extends { map: Record<string, any> }>(state: T, name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<{ state: T; failed: boolean }> {
     if (typeof name !== 'string' || !name.trim()) throw new Error('Item name is required.')
-    const { loadFromWeb } = await import('../web/loader')
-    let result: any = {}
-    try {
-        for await (const response of loadFromWeb<any>(source => kind === 'item' ? source.loadItem(name) : kind === 'usage' ? source.loadUsage(name) : source.loadRawMaterials(name))) {
-            if (response.data || response.errors) result = response
-        }
-    } catch (error) { result = { errors: [{ message: error instanceof Error ? error.message : 'Material unavailable.', href: '' }] } }
+    const key = JSON.stringify([kind, name])
+    let pending = pendingCrafterMaterialLoads.get(key)
+    if (!pending) {
+        pending = (async () => {
+            let result: any = {}
+            try {
+                const { loadFromWeb } = await import('../web/loader')
+                for await (const response of loadFromWeb<any>(source => kind === 'item' ? source.loadItem(name) : kind === 'usage' ? source.loadUsage(name) : source.loadRawMaterials(name))) {
+                    if (response.data || response.errors) result = response
+                }
+            } catch (error) { result = { errors: [{ message: error instanceof Error ? error.message : 'Material unavailable.', href: '' }] } }
+            return result
+        })()
+        pendingCrafterMaterialLoads.set(key, pending)
+        void pending.finally(() => { if (pendingCrafterMaterialLoads.get(key) === pending) pendingCrafterMaterialLoads.delete(key) })
+    }
+    const result = await pending
     const item = state.map[name] ?? { markup: {} }
     const prior = item.web?.[kind]
     const failed = !result.data

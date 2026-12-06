@@ -47,7 +47,9 @@ export function craftingSelection(blueprint: string, source: any, metadata: Reco
         const quantity = material.quantity === '' || material.quantity == null ? NaN : Number(material.quantity)
         const ref = detail?.materials?.find((item: any) => item.name === material.name)
         const meta = metadata[material.name] ?? {}
-        const item = meta.user ?? meta.web?.item?.data?.value ?? ref ?? {}
+        const userValue = meta.user?.value
+        const webItem = meta.web?.item?.data?.value
+        const item = userValue !== undefined && userValue !== null && userValue !== '' ? meta.user : webItem?.value !== undefined && webItem.value !== null && webItem.value !== '' ? webItem : ref ?? {}
         const value = item.value === '' || item.value == null ? NaN : Number(item.value)
         if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(value) || value < 0) return { blueprint, product, cost: null }
         let amount = quantity * value

@@ -123,6 +123,8 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
         });
         const recipeTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-recipe-autoload]');
         if (recipeTrigger && !previewActionQueues.has(`crafter-recipe-ensure:${recipeTrigger.dataset.actionName ?? ''}`)) recipeTrigger.click();
+        const materialTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-item-autoload]');
+        if (materialTrigger && !previewActionQueues.has(`crafter-material-load:${materialTrigger.dataset.actionName ?? ''}`)) materialTrigger.click();
         const catalogTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-autoload]');
         if (catalogTrigger && !crafterCatalogRequested.current) { crafterCatalogRequested.current = true; catalogTrigger.click(); }
         if (root.querySelector('[data-crafter-queue]')) {

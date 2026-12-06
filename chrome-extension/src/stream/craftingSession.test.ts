@@ -181,11 +181,13 @@ describe('crafting session', () => {
         // ============================================================================
         const tt = craftingSelection('Widget', source, metadata, false)
         const markup = craftingSelection('Widget', source, metadata, true)
+        const partial = craftingSelection('Widget', source, { Ore: { user: { type: 'Metal' }, web: { item: { data: { value: { value: 0.3 } } } } } }, false)
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(tt).toEqual({ blueprint: 'Widget', product: 'Widget', cost: 0.2 })
         expect(markup?.cost).toBeCloseTo(0.3)
+        expect(partial?.cost).toBeCloseTo(0.6)
         expect(craftingSelection('Unknown', source, metadata, false)?.cost).toBeNull()
     })
     it('includes limited blueprint wear in recorded TT and markup click costs', () => {

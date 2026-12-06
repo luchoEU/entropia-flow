@@ -317,3 +317,20 @@ it('loads selected blueprint details automatically in the preview', async () => 
     // ============================================================================
     await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-recipe-ensure', name: 'Widget Blueprint' }))
 })
+
+it('loads missing local recipe material data automatically in the preview', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    ;(messages.saveTraderActionConfirmed as jest.Mock).mockReset().mockResolvedValue(undefined)
+    const layout = { name: 'Crafter', backgroundType: 0, htmlTemplate: '<button hidden data-crafter-item-autoload data-stream-action="crafter-material-load" data-action-name="Ore" data-action-unit="item"></button>', cssTemplate: '' }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    render(<StreamViewLayout id="preview-local-material" layoutId="crafter" single={{ layout, data: {} } as any} />)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-material-load', name: 'Ore', unit: 'item' }))
+})
