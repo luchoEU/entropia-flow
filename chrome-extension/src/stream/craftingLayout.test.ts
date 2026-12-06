@@ -44,7 +44,7 @@ describe('Crafting layout', () => {
         // ARRANGE
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.crafting']
-        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', costTT: null, loot: 1.5, outcome: 'near' }, { id: '2', costTT: 1, loot: 2, outcome: 'near' }] }, currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', costTT: null, loot: 1.5, outcome: 'near' }, { id: '2', costTT: 1, loot: 2, outcome: 'near' }] }, currentInventory: { snapshotTime: 0 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
         const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(entry => [entry.name, entry.value]))
         // ============================================================================
         // ACT
@@ -260,7 +260,7 @@ describe('Crafting layout', () => {
         expect(css).toMatch(/\.crafting-status-slot\s*\{[^}]*display:\s*flex/)
         expect(css).toMatch(/\.crafting-detection-icon\s*\{[^}]*font-size:\s*10px/)
     })
-    it('does not invent valuations for older click records', () => {
+    it('recovers missing historical costs when a snapshot includes the click', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -269,12 +269,16 @@ describe('Crafting layout', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(entry => [entry.name, entry.value]))
+        const values = calculate(context)
+        const pending = calculate({ ...context, currentInventory: { snapshotTime: 0 } })
+        const markup = calculate({ ...context, craftingValuation: 'markup', inventoryChanges: { ...context.inventoryChanges, deltaWithMarkup: 0 } })
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(values.craftingValid).toBe(false)
-        expect(values.craftingError).toContain('Recorded values are unavailable')
+        expect(values).toMatchObject({ craftingValid: true, craftingDelta: '0.00', craftingError: '' })
+        expect(pending).toMatchObject({ craftingValid: false, craftingError: '' })
+        expect(markup).toMatchObject({ craftingValid: false, craftingError: '' })
     })
     it('shows action errors in a tooltip without displaying diagnostic locations', () => {
         // ============================================================================
