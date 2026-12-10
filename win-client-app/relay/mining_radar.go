@@ -17,12 +17,13 @@ import (
 var errMiningRadarAmbiguous = errors.New("radar detection is ambiguous")
 
 type miningRegions struct {
-	Radar           image.Rectangle
-	Location        image.Rectangle
-	Longitude       image.Rectangle
-	Latitude        image.Rectangle
-	LongitudeNumber image.Rectangle
-	LatitudeNumber  image.Rectangle
+	Radar              image.Rectangle
+	Location           image.Rectangle
+	Longitude          image.Rectangle
+	Latitude           image.Rectangle
+	LongitudeNumber    image.Rectangle
+	LatitudeNumber     image.Rectangle
+	LabeledCoordinates bool
 }
 
 // findMiningRadarInterior locates a unique, approximately circular green interior.
@@ -222,7 +223,22 @@ func miningBrightRadarCircles(ctx context.Context, img image.Image) []image.Rect
 					}
 				}
 				if score >= 35 {
-					matches = append(matches, match{image.Rect(left, y-d/2, right+1, y+d/2+1), score})
+					// Radar interiors are predominantly dark, even when their rim
+					// is drawn over bright scenery. Reject bright scenery circles.
+					dark := 0
+					for gy := -2; gy <= 2; gy++ {
+						for gx := -2; gx <= 2; gx++ {
+							x := cx + gx*d/8
+							yy := y + gy*d/8
+							r, g, bl, _ := img.At(x, yy).RGBA()
+							if max(r, max(g, bl)) < 32000 {
+								dark++
+							}
+						}
+					}
+					if dark >= 18 {
+						matches = append(matches, match{image.Rect(left, y-d/2, right+1, y+d/2+1), score})
+					}
 				}
 			}
 		}
@@ -748,18 +764,44 @@ func calibrateMiningCandidate(ctx context.Context, img image.Image, regions mini
 		return regions, err
 	}
 	if batch != nil {
-		numberCrops := make([]image.Image, 0, 3)
-		for _, region := range []image.Rectangle{regions.Location, regions.LongitudeNumber, regions.LatitudeNumber} {
-			crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
-			draw.Draw(crop, crop.Bounds(), img, region.Min, draw.Src)
-			numberCrops = append(numberCrops, crop)
+		verify := func(candidate miningRegions) error {
+			numberCrops := make([]image.Image, 0, 3)
+			for _, region := range []image.Rectangle{candidate.Location, candidate.LongitudeNumber, candidate.LatitudeNumber} {
+				crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+				draw.Draw(crop, crop.Bounds(), img, region.Min, draw.Src)
+				numberCrops = append(numberCrops, crop)
+			}
+			verifyCtx := context.WithValue(ctx, miningDiagnosticKey{}, (*miningDiagnostic)(nil))
+			verifyCtx = context.WithValue(verifyCtx, miningLabeledCoordinatesKey{}, candidate.LabeledCoordinates)
+			verified, verifyErr := recognizeMiningReading(verifyCtx, numberCrops, center, tolerance, batch)
+			if verifyErr != nil {
+				return fmt.Errorf("number-only calibration failed: %w", verifyErr)
+			}
+			if verified[1] != normalizeMiningCoordinate(values[1], 1) || verified[2] != normalizeMiningCoordinate(values[2], 2) {
+				return fmt.Errorf("number-only calibration disagrees with labeled coordinates")
+			}
+			return nil
 		}
-		verified, verifyErr := recognizeMiningReading(context.WithValue(ctx, miningDiagnosticKey{}, (*miningDiagnostic)(nil)), numberCrops, center, tolerance, batch)
-		if verifyErr != nil {
-			return regions, fmt.Errorf("number-only calibration failed: %w", verifyErr)
-		}
-		if verified[1] != normalizeMiningCoordinate(values[1], 1) || verified[2] != normalizeMiningCoordinate(values[2], 2) {
-			return regions, fmt.Errorf("number-only calibration disagrees with labeled coordinates")
+		if verifyErr := verify(regions); verifyErr != nil {
+			alternate := regions
+			if crop, err := miningCoordinateDigitsFallback(img, regions.Longitude, values[1]); err == nil {
+				alternate.LongitudeNumber = crop
+			}
+			if crop, err := miningCoordinateDigitsFallback(img, regions.Latitude, values[2]); err == nil {
+				alternate.LatitudeNumber = crop
+			}
+			if (alternate.LongitudeNumber != regions.LongitudeNumber || alternate.LatitudeNumber != regions.LatitudeNumber) && verify(alternate) == nil {
+				regions = alternate
+			} else {
+				// If digit-only crops cannot be verified, independently verify
+				// the full labeled coordinates and use them for later readings.
+				alternate.LongitudeNumber, alternate.LatitudeNumber = regions.Longitude, regions.Latitude
+				alternate.LabeledCoordinates = true
+				if verify(alternate) != nil {
+					return regions, verifyErr
+				}
+				regions = alternate
+			}
 		}
 	}
 	return regions, nil
@@ -832,7 +874,8 @@ func readMiningFromCapture(ctx context.Context, calibration miningCalibration, b
 		}
 		crops := []image.Image{crop(r.Location), crop(longitude), crop(latitude)}
 		if numberOnly {
-			values, err = recognizeMiningReading(ctx, crops, (r.Radar.Min.X+r.Radar.Max.X)/2-r.Location.Min.X, r.Radar.Dx()/8, single)
+			readCtx := context.WithValue(ctx, miningLabeledCoordinatesKey{}, r.LabeledCoordinates)
+			values, err = recognizeMiningReading(readCtx, crops, (r.Radar.Min.X+r.Radar.Max.X)/2-r.Location.Min.X, r.Radar.Dx()/8, single)
 		} else {
 			values, err = recognizeMiningRegions(ctx, crops, (r.Radar.Min.X+r.Radar.Max.X)/2-r.Location.Min.X, r.Radar.Dx()/8, single)
 		}

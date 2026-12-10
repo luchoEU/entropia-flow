@@ -15,6 +15,7 @@ import (
 
 type miningSingleOCRKey struct{}
 type miningNumberOCRKey struct{}
+type miningLabeledCoordinatesKey struct{}
 type miningSingleOCR func(context.Context, image.Image) ([]skillOCRLine, string, error)
 
 func miningPlatformOCR() miningSingleOCR {
@@ -87,6 +88,18 @@ func recognizeMiningRegions(ctx context.Context, crops []image.Image, center, to
 			}
 		}
 		if value == "" {
+			// A complete coordinate may be adjacent to an unrelated speed label.
+			// Use an unambiguous complete OCR line when grouping joined them.
+			for _, line := range grouped[i] {
+				if candidate := normalizeMiningCoordinate(line.text, i); candidate != "" {
+					if value != "" {
+						return nil, fmt.Errorf("coordinate text is ambiguous")
+					}
+					value = candidate
+				}
+			}
+		}
+		if value == "" {
 			return nil, fmt.Errorf("coordinate text is unclear")
 		}
 		values = append(values, value)
@@ -100,6 +113,11 @@ func miningCoordinateDigits(img image.Image, region image.Rectangle, text string
 	if err == nil {
 		return result, nil
 	}
+	return miningCoordinateDigitsFallback(img, region, text)
+}
+
+func miningCoordinateDigitsFallback(img image.Image, region image.Rectangle, text string) (image.Rectangle, error) {
+	err := fmt.Errorf("coordinate digits cannot be separated")
 	if region.Empty() || !region.In(img.Bounds()) {
 		return image.Rectangle{}, err
 	}
@@ -158,7 +176,7 @@ func miningCoordinateDigits(img image.Image, region image.Rectangle, text string
 	if seen {
 		result.Max.X = min(region.Max.X, last+max(8, bandHeight))
 	}
-	result.Min.Y, result.Max.Y = max(region.Min.Y, band.Min.Y-bandHeight/3), min(region.Max.Y, band.Max.Y+bandHeight/3)
+	result.Min.Y, result.Max.Y = max(region.Min.Y, band.Min.Y-2*bandHeight/3), min(region.Max.Y, band.Max.Y+2*bandHeight/3)
 	return result, nil
 }
 
@@ -279,6 +297,22 @@ func recognizeMiningReading(ctx context.Context, crops []image.Image, center, to
 				gate.setLocation(location, locationMask, false)
 			}
 			values = append(values, location)
+			continue
+		}
+		if labeled, _ := ctx.Value(miningLabeledCoordinatesKey{}).(bool); labeled {
+			var value string
+			for _, line := range lines {
+				if candidate := normalizeMiningCoordinate(line.text, i); candidate != "" {
+					if value != "" {
+						return nil, fmt.Errorf("coordinate text is ambiguous")
+					}
+					value = candidate
+				}
+			}
+			if value == "" {
+				return nil, fmt.Errorf("coordinate text is unclear")
+			}
+			values = append(values, value)
 			continue
 		}
 		var number string
