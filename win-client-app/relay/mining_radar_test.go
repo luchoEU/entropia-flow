@@ -55,6 +55,67 @@ func TestFindMiningRadarReference(t *testing.T) {
 	}
 }
 
+func TestFindCurrentMiningRadarReference(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-current-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := findMiningRadar(img)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !image.Pt(204, 50).In(result.Location) || !image.Pt(118, 326).In(result.Longitude) || !image.Pt(292, 326).In(result.Latitude) {
+		t.Fatalf("incorrect text regions: %+v", result)
+	}
+}
+
+func TestCurrentRadarCoordinateDigitRegions(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-current-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regions, err := miningRegionsForRadar(img.Bounds(), image.Rect(84, 71, 325, 312))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lon, lonErr := miningCoordinateDigits(img, regions.Longitude, "LON 38912")
+	lat, latErr := miningCoordinateDigits(img, regions.Latitude, "LAT 22880")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if lonErr != nil || latErr != nil {
+		t.Fatalf("digit regions: %v, %v", lonErr, latErr)
+	}
+	if !image.Pt(135, 323).In(lon) || !image.Pt(305, 323).In(lat) || image.Pt(216, 323).In(lat) {
+		t.Fatalf("digit crops include wrong text: %v, %v", lon, lat)
+	}
+}
+
 func TestMiningRadarReferenceOCR(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -2057,6 +2118,48 @@ func TestMiningRapidOCRSavedRadar(t *testing.T) {
 	// ASSERT
 	// ============================================================================
 	if err != nil || strings.Trim(values["location"], " .") != "ARIS" || values["longitude"] != "LON 36044" || values["latitude"] != "LAT 19715" {
+		t.Fatalf("values=%v err=%v", values, err)
+	}
+}
+
+func TestMiningRapidOCRCurrentRadar(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if os.Getenv("ENTROPIA_MINING_RAPID_TEST") != "1" {
+		t.Skip("local RapidOCR integration not requested")
+	}
+	f, err := os.Open("testdata/mining-current-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regions, err := findMiningRadar(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	regions, err = calibrateMiningCandidate(context.Background(), img, regions, runRapidSkillOCR, nil)
+	if err != nil {
+		t.Fatalf("RapidOCR calibration: %v", err)
+	}
+	capture := func(r image.Rectangle) (image.Image, error) {
+		dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+		draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+		return dst, nil
+	}
+	ctx := context.WithValue(context.Background(), miningSingleOCRKey{}, miningSingleOCR(runRapidSkillOCR))
+	values, err := readMiningFromCapture(ctx, miningCalibration{Regions: regions}, img.Bounds(), capture, nil)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || strings.Trim(values["location"], " .") != "ARIS" || values["longitude"] != "LON 38912" || values["latitude"] != "LAT 22880" {
 		t.Fatalf("values=%v err=%v", values, err)
 	}
 }

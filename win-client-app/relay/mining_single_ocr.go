@@ -96,6 +96,73 @@ func recognizeMiningRegions(ctx context.Context, crops []image.Image, center, to
 
 // Locate the gap after the calibrated three-letter coordinate label.
 func miningCoordinateDigits(img image.Image, region image.Rectangle, text string) (image.Rectangle, error) {
+	result, err := miningCoordinateDigitsInBand(img, region, text)
+	if err == nil {
+		return result, nil
+	}
+	if region.Empty() || !region.In(img.Bounds()) {
+		return image.Rectangle{}, err
+	}
+	// Borders and the radar rim can join otherwise separate glyphs. Find the
+	// densest text-height band while ignoring long horizontal box borders.
+	bestY, bestScore := -1, 0
+	bandHeight := max(5, region.Dy()/6)
+	for y := region.Min.Y; y+bandHeight <= region.Max.Y; y++ {
+		score := 0
+		for yy := y; yy < y+bandHeight; yy++ {
+			count := 0
+			for x := region.Min.X; x < region.Max.X; x++ {
+				r, g, b, _ := img.At(x, yy).RGBA()
+				if r > 35000 && g > 35000 && b > 35000 {
+					count++
+				}
+			}
+			if count < region.Dx()/3 {
+				score += count
+			}
+		}
+		if score > bestScore {
+			bestY, bestScore = y, score
+		}
+	}
+	if bestY < 0 {
+		return image.Rectangle{}, err
+	}
+	band := image.Rect(region.Min.X, bestY, region.Max.X, bestY+bandHeight)
+	result, fallbackErr := miningCoordinateDigitsInBand(img, band, text)
+	if fallbackErr != nil {
+		return image.Rectangle{}, err
+	}
+	// Keep nearby characters but exclude a separate centered speed label.
+	last, gap := result.Min.X, 0
+	seen := false
+	for x := result.Min.X; x < region.Max.X; x++ {
+		count := 0
+		for y := band.Min.Y; y < band.Max.Y; y++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r > 35000 && g > 35000 && b > 35000 {
+				count++
+			}
+		}
+		if count >= 2 {
+			seen = true
+			last = x
+			gap = 0
+		} else if seen {
+			gap++
+			if gap > max(8, region.Dx()/12) {
+				break
+			}
+		}
+	}
+	if seen {
+		result.Max.X = min(region.Max.X, last+max(8, bandHeight))
+	}
+	result.Min.Y, result.Max.Y = max(region.Min.Y, band.Min.Y-bandHeight/3), min(region.Max.Y, band.Max.Y+bandHeight/3)
+	return result, nil
+}
+
+func miningCoordinateDigitsInBand(img image.Image, region image.Rectangle, text string) (image.Rectangle, error) {
 	if region.Empty() || !region.In(img.Bounds()) {
 		return image.Rectangle{}, fmt.Errorf("coordinate region unavailable")
 	}

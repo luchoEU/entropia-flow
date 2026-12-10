@@ -51,6 +51,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
 | [win-client-app/relay/mining_radar_test.go](win-client-app/relay/mining_radar_test.go) | Radar detection regression coverage |
 | [win-client-app/relay/testdata/mining-radar.png](win-client-app/relay/testdata/mining-radar.png) | Radar reference capture for detection tests |
+| [win-client-app/relay/testdata/mining-current-radar.png](win-client-app/relay/testdata/mining-current-radar.png) | Current radar capture for recognition regression tests |
 | [win-client-app/relay/testdata/mining-aris-radar.png](win-client-app/relay/testdata/mining-aris-radar.png) | Cropped ARIS radar reference for calibration tests |
 | [win-client-app/relay/testdata/mining-finder-sending.png](win-client-app/relay/testdata/mining-finder-sending.png) | Cropped finder sending-state reference for detection tests |
 | [win-client-app/relay/testdata/mining-finder-idle.png](win-client-app/relay/testdata/mining-finder-idle.png) | Windows VM screenshot of the finder in its ready state |

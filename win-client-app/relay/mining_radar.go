@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,11 @@ func findMiningRadarCandidates(ctx context.Context, img image.Image) ([]image.Re
 		return nil, err
 	}
 	b := img.Bounds()
+	report := miningReport(ctx)
+	reportStart := 0
+	if report != nil {
+		reportStart = len(report.Candidates)
+	}
 	w, h := b.Dx(), b.Dy()
 	if w < 100 || h < 100 {
 		return nil, fmt.Errorf("radar unavailable")
@@ -136,7 +142,106 @@ func findMiningRadarCandidates(ctx context.Context, img image.Image) ([]image.Re
 			}
 		}
 	}
+	for _, circle := range miningBrightRadarCircles(ctx, img) {
+		kept := candidates[:0]
+		for _, candidate := range candidates {
+			if candidate.In(circle) {
+				continue
+			}
+			kept = append(kept, candidate)
+		}
+		candidates = append(kept, circle)
+		if report := miningReport(ctx); report != nil && report.Action == "calibration" {
+			report.Candidates = append(report.Candidates, miningCandidate{Bounds: circle})
+		}
+	}
+	if report != nil && report.Action == "calibration" {
+		recorded := append([]miningCandidate(nil), report.Candidates[reportStart:]...)
+		report.Candidates = report.Candidates[:reportStart]
+		for _, candidate := range candidates {
+			for _, entry := range recorded {
+				if entry.Bounds == candidate {
+					report.Candidates = append(report.Candidates, entry)
+					break
+				}
+			}
+		}
+	}
 	return candidates, nil
+}
+
+// Find neutral radar rims; calibration validates each candidate using text OCR.
+func miningBrightRadarCircles(ctx context.Context, img image.Image) []image.Rectangle {
+	b := img.Bounds()
+	bright := func(x, y int) bool {
+		if !image.Pt(x, y).In(b) {
+			return false
+		}
+		r, g, bl, _ := img.At(x, y).RGBA()
+		return r > 36000 && g > 36000 && bl > 36000 && r < g*3/2 && g < r*3/2 && bl < g*3/2
+	}
+	type match struct {
+		rect  image.Rectangle
+		score int
+	}
+	var matches []match
+	for y := b.Min.Y + 50; y < b.Max.Y-50; y += 3 {
+		if ctx.Err() != nil {
+			return nil
+		}
+		var xs []int
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if bright(x, y) && (x == b.Min.X || !bright(x-1, y)) {
+				xs = append(xs, x)
+			}
+		}
+		for i, left := range xs {
+			for _, right := range xs[i+1:] {
+				d := right - left
+				if d < 100 {
+					continue
+				}
+				if d > 800 {
+					break
+				}
+				cx, radius := (left+right)/2, float64(d)/2
+				if y-int(radius) < b.Min.Y || y+int(radius) >= b.Max.Y {
+					continue
+				}
+				score := 0
+				for a := 0; a < 48; a++ {
+					theta := float64(a) * 2 * math.Pi / 48
+					hit := false
+					for delta := -3; delta <= 3 && !hit; delta++ {
+						x := cx + int(math.Round((radius+float64(delta))*math.Cos(theta)))
+						yy := y + int(math.Round((radius+float64(delta))*math.Sin(theta)))
+						hit = bright(x, yy)
+					}
+					if hit {
+						score++
+					}
+				}
+				if score >= 35 {
+					matches = append(matches, match{image.Rect(left, y-d/2, right+1, y+d/2+1), score})
+				}
+			}
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+	var out []image.Rectangle
+	for _, m := range matches {
+		duplicate := false
+		for _, r := range out {
+			if m.rect.Intersect(r).Dx() > min(m.rect.Dx(), r.Dx())*3/4 && m.rect.Intersect(r).Dy() > min(m.rect.Dy(), r.Dy())*3/4 {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			out = append(out, m.rect)
+		}
+	}
+	return out
 }
 
 func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectangle, error) {
@@ -195,7 +300,7 @@ func findMiningRadarContext(ctx context.Context, img image.Image) (miningRegions
 func miningRegionsForRadar(b, r image.Rectangle) (miningRegions, error) {
 	width, height := r.Dx(), r.Dy()
 	mid := (r.Min.X + r.Max.X) / 2
-	result := miningRegions{Radar: r, Location: image.Rect(mid-width, r.Min.Y-height/5, mid+width, r.Min.Y-height/20), Longitude: image.Rect(r.Min.X-width/8, r.Max.Y+height/20, mid, r.Max.Y+height/4), Latitude: image.Rect(mid, r.Max.Y+height/20, r.Max.X+width/8, r.Max.Y+height/4)}
+	result := miningRegions{Radar: r, Location: image.Rect(mid-width, r.Min.Y-height/5, mid+width, r.Min.Y-height/20), Longitude: image.Rect(r.Min.X-width/8, r.Max.Y-height/30, mid, r.Max.Y+height/4), Latitude: image.Rect(mid, r.Max.Y-height/30, r.Max.X+width/8, r.Max.Y+height/4)}
 	result.Location = result.Location.Intersect(b)
 	result.Longitude = result.Longitude.Intersect(b)
 	result.Latitude = result.Latitude.Intersect(b)
