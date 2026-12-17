@@ -45,6 +45,26 @@ it('defines the Hunter view and calculations in its editable layout', () => {
     expect(html).toContain('3.00')
 })
 
+it('renders auction PED Card proceeds as a separate line from sold items', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const data = { hunterExpanded: '1', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, huntingDiff: [], auctionChanges: [{ historyIndex: 2, timestamp: 20, pedChange: 5.25, items: [{ key: 0, n: 'Sold Ore', q: '-1', v: '-5.25', c: 'AUCTION' }] }] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const calculated = Object.fromEntries(executeLayoutJavaScript(hunterLayout.formulaJavaScript, data as any).map(item => [item.name, item.value]))
+    const html = renderHtmlTemplate(hunterLayout.htmlTemplate, { ...data, ...calculated } as any)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(html).toContain('Auction sales')
+    expect(html).toContain('Sold Ore')
+    expect(html).toContain('Sale proceeds')
+    expect(html).toContain('PED Card')
+    expect(html).toContain('5.25')
+})
+
 it('calculates independent filtering, tree groups, markup, and unavailable data', () => {
     // ============================================================================
     // ARRANGE

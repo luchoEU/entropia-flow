@@ -50,6 +50,8 @@ An auction-to-carried transfer is not a sale merely because an item left auction
 
 Exclude the separated auction item changes and associated PED Card changes from Hunter's hunting changes and hunting delta; show them together separately. Other changes in the update remain in the hunting calculation. Preserve the user's exclusions and markup behavior for the remaining items. Retain enough per-update detail to avoid attributing PED changes from unrelated updates to an auction. If history is incomplete and a consecutive comparison cannot be made reliably, report the limitation instead of inventing an attribution.
 
+In Inventory Change, render each sale's item rows and a distinct `PED Card` sale-proceeds row, including a zero value when no PED Card change was recorded. Keep auction rows separate from hunting rows and totals.
+
 ## Acceptance coverage
 
 - Hunter uses shared stream data and formula outputs while preserving the dashboard capabilities listed above.
