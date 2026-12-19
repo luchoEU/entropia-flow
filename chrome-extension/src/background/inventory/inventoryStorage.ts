@@ -83,6 +83,8 @@ class InventoryStorage {
         const keepItems = this.limit - this.daysLimit;
         const pruned: Inventory[] = [];
         list.sort((a, b) => b.meta.date - a.meta.date); // Sort most recent first
+        const saleBounds = this._saleBounds(list, keepDate);
+        let extra = 0; // sale snapshots kept on top of the limits
 
         let lastDay: string = this._toDateString(list[0].meta.date);
  
@@ -96,7 +98,7 @@ class InventoryStorage {
            
             const currentDay = this._toDateString(item.meta.date);
             
-            if (pruned.length < keepItems) {
+            if (pruned.length - extra < keepItems) {
                 if (currentDay !== lastDay) {
                     const invNewDate = makeLogInventory(CLASS_NEW_DATE, currentDay)
                     invNewDate.meta.date = item.meta.date + 1 // change it else it may be equal to inventor.meta.date
@@ -109,9 +111,17 @@ class InventoryStorage {
                 item.meta.byDays = false;
                 continue;
             }
-            else if (pruned.length >= this.limit) {
+            else if (saleBounds.has(item)) {
+                extra++;
+                pruned.push(item);
+                item.meta.byDays = currentDay !== lastDay;
+                lastDay = currentDay;
+                continue;
+            }
+            else if (pruned.length - extra >= this.limit) {
                 if (matchDate(item, keepDate)) {
-                    pruned.pop();
+                    if (!saleBounds.has(pruned[pruned.length - 1]))
+                        pruned.pop();
                     pruned.push(item);
                     item.meta.byDays = true;
                 }
@@ -130,6 +140,36 @@ class InventoryStorage {
         // Mutate original array to keep references
         list.length = 0;
         list.push(...pruned);
+    }
+
+    /**
+     * Snapshots on both sides of each update since the session start that lowers
+     * AUCTION stock. Keeping them stops pruning from merging a sale with other
+     * updates, which would assign their PED changes (such as repairs) to the sale.
+     */
+    private _saleBounds(list: Array<Inventory>, sessionStart?: number): Set<Inventory> {
+        const bounds = new Set<Inventory>();
+        if (!sessionStart) return bounds;
+
+        let newer: Inventory | undefined, newerStock: Map<string, number> | undefined;
+        for (const item of list) { // most recent first
+            if (item.log || !item.itemlist) continue;
+            if ((item.meta.lastDate ?? item.meta.date) < sessionStart) break;
+
+            const stock = new Map<string, number>();
+            for (const row of item.itemlist) {
+                if (row.c !== 'AUCTION') continue;
+                const key = JSON.stringify([row.n, row.q, row.v]);
+                stock.set(key, (stock.get(key) ?? 0) + 1);
+            }
+            if (newer && [...stock].some(([key, count]) => (newerStock!.get(key) ?? 0) < count)) {
+                bounds.add(item);
+                bounds.add(newer);
+            }
+            newer = item;
+            newerStock = stock;
+        }
+        return bounds;
     }
 
     private _toDateString(date: number): string {

@@ -1,5 +1,5 @@
 # Hunter specification: stream data and auction separation
-**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 3.0.1 | **Last modified:** 2026-11-01
+**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 3.1.0 | **Last modified:** 2026-12-19
 
 ## Stream-based Hunter dashboard
 
@@ -48,6 +48,8 @@ For each consecutive snapshot comparison since the session baseline, if one or m
 
 An auction-to-carried transfer is not a sale merely because an item left auction.
 
+History pruning must not merge a sale with other updates. Since the session baseline, keep the snapshots immediately before and after every update that lowers an item's `AUCTION` quantity, even beyond the history limit. PED changes from other updates, such as repairs, stay in hunting however long the session lasts. Snapshots already pruned cannot be recovered.
+
 Exclude the separated auction item changes and associated PED Card changes from Hunter's hunting changes and hunting delta; show them together separately. Other changes in the update remain in the hunting calculation. Preserve the user's exclusions and markup behavior for the remaining items. Retain enough per-update detail to avoid attributing PED changes from unrelated updates to an auction. If history is incomplete and a consecutive comparison cannot be made reliably, report the limitation instead of inventing an attribution.
 
 In Inventory Change, render each sale's item rows and a distinct `PED Card` sale-proceeds row, including a zero value when no PED Card change was recorded. Keep auction rows separate from hunting rows and totals.
@@ -59,6 +61,7 @@ In Inventory Change, render each sale's item rows and a distinct `PED Card` sale
 - Missing or invalid required module outputs are visibly reported. Editing the module refreshes Hunter independently of the selected layout.
 - A mixed update with one or multiple auction sales separates all sale items and one full PED Card change; unrelated changes stay in Hunter.
 - Auction tests cover no PED change, negative PED change, transfers, and updates without sales.
+- In a session longer than the history limit, a repair before or after a sale stays in the hunting delta.
 
 ## Related specs
 

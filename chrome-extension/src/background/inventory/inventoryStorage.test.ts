@@ -11,6 +11,7 @@ import { traceOff } from '../../common/trace'
 import { EMPTY_INVENTORY, REAL_INVENTORY_1, SIMPLE_ITEM_DATA } from '../examples'
 import InventoryStorage from './inventoryStorage'
 import IStorageArea from '../../chrome/IStorageArea'
+import { DEFAULT_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 //import { test, beforeEach, describe, expect } from '@jest/globals'
 
 traceOff()
@@ -308,5 +309,146 @@ describe('inventory storage read failures', () => {
         // ============================================================================
         expect(history).toHaveLength(1)
         expect(history[0].itemlist?.[0].n).toBe('item-1')
+    })
+})
+
+describe('inventory storage auction sales', () => {
+    const START = 10 * DAY
+    const at = (step: number) => START + step * 60 * 1000
+    const row = (id: string, n: string, q: string, v: string, c: string) => ({ id, n, q, v, c, r: '0' })
+
+    // Step 1 is the session start. Listed items sit in AUCTION until they sell.
+    function snapshot(step: number, ped: number, listed: string[], loot: number): Inventory {
+        const itemlist = [
+            row('1', 'PED Card', '1', ped.toFixed(2), 'CARRIED'),
+            row('2', 'Animal Hide', String(loot), (loot / 100).toFixed(2), 'CARRIED'),
+            ...listed.map((name, index) => row(String(10 + index), name, '1', '5.00', 'AUCTION'))
+        ]
+        const total = itemlist.reduce((sum, item) => sum + Number(item.v), 0)
+        return { itemlist, meta: { date: at(step), total: total.toFixed(2) } }
+    }
+
+    // 100 PED at the start, a repair of 30 at step 3, a sale paying 8 at step 6.
+    function session(steps: number, sales: Record<number, string> = { 6: 'Mittens' }, listed = ['Mittens']): Inventory[] {
+        let ped = 100
+        const unsold = [...listed]
+        return Array.from({ length: steps }, (_, index) => {
+            const step = index + 1
+            if (step === 3) ped -= 30
+            if (sales[step]) { ped += 8; unsold.splice(unsold.indexOf(sales[step]), 1) }
+            return snapshot(step, ped, unsold, step * 100)
+        })
+    }
+
+    function calculate(history: Inventory[]): any {
+        const context = {
+            inventoryHistory: JSON.parse(JSON.stringify(history)),
+            inventorySessionBoundary: START + 60 * 1000,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] },
+            inventorySettings: { markupSettings: {} }
+        }
+        return new Function(...Object.keys(context), DEFAULT_INVENTORY_FORMULA +
+            '\nreturn { huntingDiff: huntingDiff, auctionChanges: auctionChanges }')(...Object.values(context))
+    }
+
+    const huntingPed = (result: any) => result.huntingDiff.find((item: any) => item.n === 'PED Card')?.v
+
+    async function record(snapshots: Inventory[], limit = 6, daysLimit = 2): Promise<Inventory[]> {
+        const storage = new InventoryStorage(new TestStorageArea(), limit, daysLimit)
+        for (const item of snapshots) await storage.add(item, at(1))
+        return storage.get()
+    }
+
+    it('assigns a repair to the sale when one comparison covers both', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const snapshots = session(10)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = calculate([snapshots[0], snapshots[9]])
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(huntingPed(result)).toBeUndefined()
+        expect(result.auctionChanges[0].pedChange).toBe(-22)
+    })
+
+    it('keeps a repair in hunting after the history limit prunes the session', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const snapshots = session(20)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = calculate(await record(snapshots))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(huntingPed(result)).toBe('-30.00')
+        expect(result.auctionChanges.map((change: any) => change.pedChange)).toEqual([8])
+    })
+
+    it('keeps both sides of every sale, including beyond the storage limit', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const listed = ['A', 'B', 'C', 'D']
+        const snapshots = session(30, { 6: 'A', 10: 'B', 14: 'C', 18: 'D' }, listed)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const list = await record(snapshots)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const dates = list.filter(item => !item.log).map(item => item.meta.date)
+        expect(dates).toEqual(expect.arrayContaining([1, 5, 6, 9, 10, 13, 14, 17, 18, 30].map(at)))
+        const result = calculate(list)
+        expect(huntingPed(result)).toBe('-30.00')
+        expect(result.auctionChanges.map((change: any) => change.pedChange)).toEqual([8, 8, 8, 8])
+    })
+
+    it('prunes updates without sales as before', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const snapshots = session(20, {})
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const list = await record(snapshots)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(list.map(item => item.meta.date)).toEqual([1, 17, 18, 19, 20].map(at))
+    })
+
+    it('does not protect sales made before the session start', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const snapshots = session(20)
+        const storage = new InventoryStorage(new TestStorageArea(), 6, 2)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const item of snapshots) await storage.add(item, at(8))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await storage.get()).map(item => item.meta.date)).not.toContain(at(5))
     })
 })
