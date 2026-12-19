@@ -87,6 +87,8 @@ class StandaloneStream {
             refresh: async () => { await this.builder.updateState(STORAGE_VIEW_LAST) },
         })
         this.builder.directEvaluation = directEvaluation
+        // The desktop client ticks continuously.
+        if (directEvaluation) this.builder.clockRestLimitMs = 1000
         this.builder.onDataChanged = async (variables, data, layoutVariables, sharedFormulaVariables) => {
             this.latestVariables = { variables, renderData: data, layoutVariables, sharedFormulaVariables }
             this.latestRenderData = data

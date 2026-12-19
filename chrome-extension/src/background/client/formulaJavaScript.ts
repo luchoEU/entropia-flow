@@ -272,6 +272,22 @@ export function executeDirectJavaScript(code: string, context: Record<string, an
     return [...values].filter(([name, value]) => !name.startsWith('__') && name !== 'window' && name !== 'self' && value !== undefined && typeof value !== 'function' && !deepEqual(before[name], value)).map(([name, value]) => ({ name, value }))
 }
 
+const commentFreeSources = new Map<string, string>()
+/** The source without its comments, for checks of what the code can reach. Unparseable code is returned as is. */
+export function withoutComments(code: string): string {
+    if (!code.includes('//') && !code.includes('/*')) return code
+    const cached = commentFreeSources.get(code)
+    if (cached !== undefined) return cached
+    let result = code
+    try {
+        const ast = Babel.transform(code, { ast: true, code: false, parserOpts: { allowReturnOutsideFunction: true } }).ast as any
+        for (const comment of [...ast.comments].sort((a, b) => b.start - a.start)) result = `${result.slice(0, comment.start)} ${result.slice(comment.end)}`
+    } catch { result = code }
+    if (commentFreeSources.size >= 64) commentFreeSources.clear()
+    commentFreeSources.set(code, result)
+    return result
+}
+
 /** Only a return in the layout body opts in; returns inside helpers remain legacy. */
 function hasLayoutReturn(code: string): boolean {
     const cached = layoutReturnModes.get(code)

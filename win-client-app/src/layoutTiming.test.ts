@@ -293,6 +293,25 @@ describe('standalone layout timing', () => {
         expect(messages[0]).toContain('"module.trader.function.join":{"count":1,"meanMs":2,"maxMs":2}');
         expect(messages[0]).not.toContain('private game content');
     });
+    it('records layout phases and data sizes without names of custom layouts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const messages: string[] = [];
+        const timing = new LayoutTiming(async message => { messages.push(message); }, 'main');
+        const allowed = ['layout.id.entropiaflow.hunt.script', 'layout.id.entropiaflow.received-damage.state', 'layout.id.custom.output', 'data.history-snapshots', 'data.game-log-events', 'data.game-log-entries'];
+        const rejected = ['layout.id.my private layout.script', 'layout.id.entropiaflow.hunt.private', 'data.private-value'];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const stage of [...allowed, ...rejected]) timing.record(stage, 5);
+        await timing.flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const stage of allowed) expect(messages[0]).toContain(`"${stage}"`);
+        expect(messages[0]).not.toContain('private');
+    });
     it('does not queue writes while the logger is blocked', async () => {
         // ============================================================================
         // ARRANGE

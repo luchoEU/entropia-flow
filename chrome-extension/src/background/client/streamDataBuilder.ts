@@ -325,6 +325,7 @@ class StreamDataBuilder {
     private _favorites: RoleFavorites = {}
     private _layoutStyles: Record<string, string> = {}
     private _lastTemporalRefresh = -1
+    private _lastCalculation = { end: 0, duration: 0 }
     private _sharedFormulaCache: SharedFormulaCache = new Map()
     private _inventoryCacheRevision = 0
     private _trackedInventorySources?: () => string
@@ -408,6 +409,8 @@ class StreamDataBuilder {
     public signal?: AbortSignal
     public moduleTimeoutMs?: number
     public directEvaluation = false
+    /** Longest pause before a clock-only refresh; set by hosts with a continuous ticker. */
+    public clockRestLimitMs = 0
     /** Set only when all variable builders supply first-party plain data. */
     public trustedPlainContext = false
 
@@ -1085,6 +1088,7 @@ class StreamDataBuilder {
         if (requestedModuleIds && (this._builderState.modules ?? []).some(module => module.id === 'overlayAppearance')) requestedModuleIds.add('overlayAppearance');
         const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, requestedModuleIds, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: () => inventorySnapshotCurrent() && (!ownership || this._inventoryOwnership === ownership && ownership.isSafe()), verifiedOwnedHistory: ownership?.isVerified ? () => inventorySnapshotCurrent() && this._inventoryOwnership === ownership && ownership.isVerified!() : false });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
+        this.reportDataSizes(commonData, moduleResults.outputs)
         if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors, __sharedModuleIds: Object.keys(moduleResults.outputs) });
         if (needsModuleManager && !Object.prototype.hasOwnProperty.call(commonData, 'moduleManagerInfo') && !(this._builderState.modules ?? []).some(module => module.id === 'moduleManagerInfo')) commonData.moduleManagerInfo = { errors: cloneLegacyValue(moduleResults.errors), variables: [
@@ -1210,6 +1214,14 @@ class StreamDataBuilder {
                 await yieldToEvents()
                 sliceStarted = performance.now()
             }
+            // Name phases by bundled layout: indexes follow the calculation order.
+            const timingName = definitionId.startsWith('entropiaflow.') ? definitionId : 'custom'
+            let phaseStarted = performance.now()
+            const reportPhase = (phase: string) => {
+                const finished = performance.now()
+                try { this.timing?.(`layout.id.${timingName}.${phase}`, finished - phaseStarted) } catch { /* Diagnostics are optional. */ }
+                phaseStarted = finished
+            }
             let state = layout.state ?? {};
             const conversationTarget = typeof state.conversationTarget === 'string' ? state.conversationTarget : '';
             let conversationData: Record<string, unknown> = { target: conversationTarget, messages: [], status: { state: 'ready' } };
@@ -1328,6 +1340,7 @@ class StreamDataBuilder {
             const backComputed = computeFormulas({ ...layoutInputs, ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors } : {}), ...(hasLegacyFormulaInputs ? sourceFormulas : {}), ...legacyInputs, conversationData: conversationData as any, ...(versionSourceRequested ? { layoutVersionSource: cloneLegacyValue(layoutVersionSource) } : {}), ...(useVersionAlias ? { layoutVersionData: layoutVersionData as any } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: scopedSnapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}), ...backDarkFormulaObj, ...state }, { ...tObj, ...legacyTemporal });
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(overlayOutputs, dependency))
+            reportPhase('inputs')
             const layoutStarted = performance.now()
             const source = layout.formulaJavaScript ?? ''
             const shareable = this.trustedPlainContext && id !== validatingId && !failedDependency &&
@@ -1340,9 +1353,11 @@ class StreamDataBuilder {
             if (previous && previous.key === key) {
                 try { reused = structuredClone(previous.variables) } catch { /* Recalculate values that cannot be cloned. */ }
             }
+            reportPhase('key')
             let layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${overlayErrors[failedDependency] ?? 'module is missing'}` }]
                 : reused ?? await this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal);
+            reportPhase('script')
             const initialVariables = layoutVariables
             const optedIn = initialVariables.some(variable => variable.name === '__reuseWithinRefresh' && variable.value === true)
             layoutVariables = layoutVariables.filter(variable => variable.name !== '__reuseWithinRefresh')
@@ -1415,6 +1430,7 @@ class StreamDataBuilder {
             }
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
+            reportPhase('state')
             const layoutObj: StreamRenderObject = {
                 ...layoutOutputs,
                 ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors, __overlayModuleIds: [...scopedModuleIds].filter(id => declaredModules.has(id) && Object.prototype.hasOwnProperty.call(overlayOutputs, id)) } : {}),
@@ -1508,6 +1524,7 @@ class StreamDataBuilder {
                 }));
                 snapshots[id] = { definitionId, data: snapshotData, variables: snapshotVariables, referencedVariables, state };
             }
+            reportPhase('output')
             this.trace('layout', 'complete', currentIndex)
         }
         const layoutData: Record<string, StreamRenderObject> = Object.fromEntries(layoutTuple.map(([id,, obj]) => [id, obj]));
@@ -1742,6 +1759,17 @@ class StreamDataBuilder {
         }
     }
 
+    /** Record how much data a calculation handles, without any of its values. */
+    private reportDataSizes(common: any, outputs: any): void {
+        if (!this.timing) return
+        try {
+            const statistics = outputs.gameLogStats?.statistics ?? {}
+            this.timing('data.history-snapshots', common.inventoryHistory?.length ?? 0)
+            this.timing('data.game-log-events', (common.gameLogSource?.events ?? common.raw)?.length ?? 0)
+            this.timing('data.game-log-entries', Object.values(statistics).reduce((total: number, stat: any) => total + (stat?.history?.length ?? 0), 0) as number)
+        } catch { /* Diagnostics are optional. */ }
+    }
+
     public async tick(now = Date.now(), actionTiming?: import('../../stream/itemActionTiming').ItemActionTiming): Promise<boolean> {
         if (this._activeRefresh) return false;
         const hasTemporalBuilders = this._temporalVariablesBuilders.length > 0;
@@ -1752,7 +1780,11 @@ class StreamDataBuilder {
         }
         const usesClock = [...activeLayouts].some(id => /\bDate\b/.test(this._builderState.layouts?.[id]?.formulaJavaScript ?? ''));
         const refreshInterval = usesClock ? 200 : 1000;
-        const shouldRefreshTemporal = hasTemporalBuilders && (this._lastTemporalRefresh === -1 || now - this._lastTemporalRefresh >= refreshInterval);
+        // Clock-only refreshes rest as long as the last calculation took, up to the
+        // host's limit, so slow calculations never run back to back.
+        const rest = Math.min(this._lastCalculation.duration, this.clockRestLimitMs);
+        const calculationRested = !rest || now - this._lastCalculation.end >= rest;
+        const shouldRefreshTemporal = hasTemporalBuilders && (this._lastTemporalRefresh === -1 || (calculationRested && now - this._lastTemporalRefresh >= refreshInterval));
 
         if (!this._isDirty && !shouldRefreshTemporal) {
             return false;
@@ -1771,8 +1803,8 @@ class StreamDataBuilder {
         const abort = () => refresh.abort()
         this.signal?.addEventListener('abort', abort, { once: true })
         if (this.signal?.aborted) abort()
+        const started = performance.now();
         try {
-            const started = performance.now();
             markItemActionTiming(actionTiming, 'calculation-start');
             const requested = new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts]);
             if (this._includePreviewLayouts) for (const id of this._previewLayouts) requested.add(id);
@@ -1795,6 +1827,8 @@ class StreamDataBuilder {
             if (error?.name === 'AbortError' && refresh.signal.aborted && !this.signal?.aborted) return false
             throw error
         } finally {
+            const duration = performance.now() - started
+            this._lastCalculation = { end: now + duration, duration }
             this.signal?.removeEventListener('abort', abort)
             if (this._activeRefresh === refresh) this._activeRefresh = undefined
             finishRefresh()

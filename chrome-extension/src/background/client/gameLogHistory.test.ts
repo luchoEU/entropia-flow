@@ -1015,29 +1015,36 @@ describe('durable game-log source', () => {
         } finally { if (!original) delete (globalThis as any).structuredClone }
     })
 
-    it('does not cache an owned projection after events arrive during its creation', async () => {
+    it('keeps a projection when events arrive during its creation and then adds only the new ones', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const { serialize, deserialize } = require('v8')
         const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
         if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
-        const history = new (GameLogHistory as any)(undefined, 1000, true) as GameLogHistory
+        const stages: string[] = []
+        const history = new (GameLogHistory as any)((stage: string) => stages.push(stage), 1000, true) as GameLogHistory
         const source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: Array.from({ length: 600 }, (_, index) => line(index + 1)), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
         ;(history as any).source = source
         try {
             // ============================================================================
             // ACT
             // ============================================================================
-            const pending = history.getStreamSourceSnapshotAsync()
-            source.events.push(line(601))
-            const before = await pending
-            const after = await history.getStreamSourceSnapshotAsync()
+            const lengths: number[] = []
+            const cached: number[] = []
+            for (let call = 0; call < 3; call++) {
+                const pending = history.getStreamSourceSnapshotAsync()
+                // A hunt delivers events while every projection is being built.
+                source.events.push(...Array.from({ length: 300 }, (_, index) => line(source.events.length + index + 1)))
+                lengths.push((await pending)!.events.length)
+                cached.push((history as any).streamProjectionCache?.length)
+            }
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(before!.events).toHaveLength(600)
-            expect(after!.events).toHaveLength(601)
+            expect(lengths).toEqual([600, 900, 1200])
+            expect(cached).toEqual([600, 900, 1200])
+            expect(stages.filter(stage => stage === 'log.stream-source.incremental')).toHaveLength(2)
         } finally { if (!original) delete (globalThis as any).structuredClone }
     })
 

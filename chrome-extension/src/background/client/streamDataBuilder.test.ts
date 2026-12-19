@@ -1680,6 +1680,94 @@ describe('stream data builder temporal refresh', () => {
             expect(stages).toContain('module.direct.trader.history-fingerprint')
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
     })
+    test('does not re-fingerprint inventory history while the built-in Hunting layout is open', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const api = new MockApiStorage()
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { hunt: { ...huntLayout, dependencies: [] } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }] }]
+        let owned = true
+        const stages: string[] = []
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true; builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision', { isSafe: () => owned, isVerified: () => owned, markExposed: () => { owned = false } })
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['hunt']))
+            stages.length = 0
+            await builder.getVariablesAndData(undefined, undefined, new Set(['hunt']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(owned).toBe(true)
+            expect(stages).toContain('module.direct.cache.hit')
+            expect(stages).not.toContain('module.direct.trader.history-fingerprint')
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    test('rests one second after a slow calculation before a clock-only refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { clock: { name: 'Clock', formulaJavaScript: 'return { elapsed: Date.now() };', htmlTemplate: '{{elapsed}}' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addTemporalBuilder({ getTemporalName: () => 'clockSource', getTemporalVariables: async () => [] })
+        builder.sendClientData = async () => { await new Promise(resolve => setTimeout(resolve, 1100)) }
+        builder.clockRestLimitMs = 1000
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['clock'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await builder.tick(0)
+        const tooSoon = await builder.tick(2000)
+        const later = await builder.tick(2400)
+        builder.requestRefresh(false)
+        const changed = await builder.tick(2500)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([first, tooSoon, later, changed]).toEqual([true, false, true, true])
+    })
+    test('reports layout phases and data sizes without names of custom layouts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const layout = { name: 'Private name', formulaJavaScript: 'return { value: 1 };' }
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'private-id': layout, 'entropiaflow.demo': layout }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{}, {}] as any }] })
+        const samples = new Map<string, number>()
+        builder.timing = (stage, value) => { samples.set(stage, value) }
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData(undefined, undefined, new Set(['private-id', 'entropiaflow.demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const stages = [...samples.keys()]
+        for (const phase of ['inputs', 'key', 'script', 'state', 'output']) {
+            expect(stages).toContain(`layout.id.custom.${phase}`)
+            expect(stages).toContain(`layout.id.entropiaflow.demo.${phase}`)
+        }
+        expect(stages.join()).not.toMatch(/private/i)
+        expect(samples.get('data.history-snapshots')).toBe(2)
+        expect(samples.get('data.game-log-events')).toBe(0)
+        expect(samples.get('data.game-log-entries')).toBe(0)
+    })
     test('reuses tracked module results with the audited Definition formula but not an edited copy', async () => {
         // ============================================================================
         // ARRANGE

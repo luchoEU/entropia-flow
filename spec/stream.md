@@ -1,5 +1,5 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.4.0 | **Last modified:** 2026-11-17
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.5.0 | **Last modified:** 2026-12-19
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
@@ -59,6 +59,18 @@ Expose the historical baseline action to layout interactions in both client mode
 - Measure variable refresh time by source, module, layout, and layout function. Break down cache checks and interpreter setup. Report counts and durations without variable values or personal data. Verify using the running macOS client's production functions and inputs.
 
 The bundled hunting layout requires a finite inventory snapshot timestamp before calculating inventory-based hunting totals. When the timestamp is missing or invalid, it displays an unavailable message and leaves those totals blank; independently computed damage per second remains available.
+
+## Long-session performance
+
+| Case | Requirement |
+| --- | --- |
+| Built-in Hunting layout open | Unchanged inventory history is not re-validated or re-fingerprinted on each calculation. |
+| Only the clock changed (standalone client) | After a calculation ends, rest for as long as it took, up to 1 second, before recalculating. Events and user actions do not wait. |
+| A layout or module names a large input, or a word such as `this`, only in a comment | The comment does not count as access, so no large input is copied for it. |
+| Game events keep arriving while the log snapshot is prepared (standalone client) | Keep the prepared snapshot; the next calculation adds only the newer events. |
+| Diagnostics | Each timing summary includes time per layout phase (input preparation, cache key, script, state, output), plus history snapshot and game-log entry counts. Record no values or personal data. |
+
+Verify with a full-size game log and inventory history: an idle client with the Hunting layout open is not calculating continuously, and results stay unchanged.
 
 ## Windows stream startup
 

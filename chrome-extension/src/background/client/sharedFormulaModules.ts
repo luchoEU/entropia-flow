@@ -1,5 +1,5 @@
 import { SharedFormulaModule, StreamRenderObject } from '../../stream/data'
-import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeDirectJavaScript, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
+import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeDirectJavaScript, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript, withoutComments } from './formulaJavaScript'
 import { tryEvaluateNativeModule } from './nativeLayoutEvaluator'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 import { calculateBundledTrader, DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
@@ -346,12 +346,13 @@ export function cloneLegacyValue(value: any, seen = new WeakMap<object, any>()):
 /** Keep saved definitions isolated from direct user code and other evaluations. */
 export function isolateLayoutSourceContext<T extends StreamRenderObject>(context: T, source: string, trustedAudited = false): T {
     const audited = trustedAudited && (source === DEFAULT_INVENTORY_FORMULA || source === DEFAULT_LAYOUT_VERSIONS_MODULE.source)
-    const dynamic = !audited && /\b(?:globalThis|window|self|this|arguments|eval|Function|constructor)\b/.test(source)
-    const layout = Object.prototype.hasOwnProperty.call(context, 'layoutSources') && (dynamic || /\blayoutSources\b/.test(source))
-    const records = Object.prototype.hasOwnProperty.call(context, 'streamSourceRecords') && source !== DEFAULT_VARIABLES_CATALOG_MODULE.source && (dynamic || /\bstreamSourceRecords\b/.test(source))
-    const catalog = Object.prototype.hasOwnProperty.call(context, 'variablesCatalog') && source !== variablesLayout.formulaJavaScript && (dynamic || /\bvariablesCatalog\b/.test(source))
-    const log = Object.prototype.hasOwnProperty.call(context, 'gameLogSource') && ![DEFAULT_GAME_LOG_EVENTS_MODULE.source, DEFAULT_GAME_LOG_STATS_MODULE.source, DEFAULT_GAME_LOG_SUMMARY_MODULE.source].includes(source) && (dynamic || /\bgameLogSource\b/.test(source))
-    const raw = Object.prototype.hasOwnProperty.call(context, 'raw') && (dynamic || /\braw\b/.test(source))
+    const code = withoutComments(source)
+    const dynamic = !audited && /\b(?:globalThis|window|self|this|arguments|eval|Function|constructor)\b/.test(code)
+    const layout = Object.prototype.hasOwnProperty.call(context, 'layoutSources') && (dynamic || /\blayoutSources\b/.test(code))
+    const records = Object.prototype.hasOwnProperty.call(context, 'streamSourceRecords') && source !== DEFAULT_VARIABLES_CATALOG_MODULE.source && (dynamic || /\bstreamSourceRecords\b/.test(code))
+    const catalog = Object.prototype.hasOwnProperty.call(context, 'variablesCatalog') && source !== variablesLayout.formulaJavaScript && (dynamic || /\bvariablesCatalog\b/.test(code))
+    const log = Object.prototype.hasOwnProperty.call(context, 'gameLogSource') && ![DEFAULT_GAME_LOG_EVENTS_MODULE.source, DEFAULT_GAME_LOG_STATS_MODULE.source, DEFAULT_GAME_LOG_SUMMARY_MODULE.source].includes(source) && (dynamic || /\bgameLogSource\b/.test(code))
+    const raw = Object.prototype.hasOwnProperty.call(context, 'raw') && (dynamic || /\braw\b/.test(code))
     if (!layout && !records && !catalog && !log && !raw) return context
     return { ...context, ...(layout ? { layoutSources: cloneLegacyValue(context.layoutSources) } : {}), ...(records ? { streamSourceRecords: cloneLegacyValue(context.streamSourceRecords) } : {}), ...(catalog ? { variablesCatalog: cloneLegacyValue(context.variablesCatalog) } : {}), ...(log ? { gameLogSource: cloneLegacyValue(context.gameLogSource) } : {}), ...(raw ? { raw: cloneLegacyValue(context.raw) } : {}) }
 }

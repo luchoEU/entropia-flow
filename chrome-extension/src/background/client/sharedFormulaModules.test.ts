@@ -10,6 +10,8 @@ import { Worker as NodeWorker } from 'worker_threads'
 import { GameLogVariablesBuilder } from './gameLogVariablesBuilder'
 import { emptyGameLogData } from './gameLogData'
 import * as nativeEvaluator from './nativeLayoutEvaluator'
+import huntLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
+import lootLayout from '../../view/application/helpers/layout/loot.entropiaflow.layout.json'
 
 test('revokes owned inventory reuse if history is exposed during an evaluation yield', async () => {
     // ============================================================================
@@ -154,6 +156,35 @@ test('avoids copying unrelated sources for audited modules while isolating custo
     expect(conservative.gameLogSource).not.toBe(gameLogSource)
     expect(custom.layoutSources).not.toBe(layoutSources)
     expect((custom.layoutSources as any).definitions['layout-0'].state.nested).not.toBe(definitions['layout-0'].state.nested)
+})
+
+test('does not copy large inputs for words that appear only in comments', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const context = { layoutSources: { definitions: {} }, streamSourceRecords: {}, variablesCatalog: {}, gameLogSource: { events: [{ time: 1 }] }, raw: [{ time: 1 }] } as any
+    const comments = [
+        '// Explicitly expose the values provided by this built-in layout.\nreturn {}',
+        '/* gameLogSource, raw, layoutSources,\n streamSourceRecords and variablesCatalog */ return {}',
+    ]
+    const executable = [
+        'return { value: this.gameLogSource }',
+        'const url = "http://example.test"; return { value: this.gameLogSource }',
+        'const open = "/*"; const value = this.gameLogSource; const close = "*/"; return { value }',
+        'return { // this\n value: gameLogSource }',
+        'this is not JavaScript // gameLogSource',
+    ]
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const untouched = comments.map(source => isolateLayoutSourceContext(context, source))
+    const copied = executable.map(source => isolateLayoutSourceContext(context, source))
+    const bundled = [huntLayout, lootLayout].map(layout => isolateLayoutSourceContext(context, layout.formulaJavaScript))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    for (const result of [...untouched, ...bundled]) expect(result).toBe(context)
+    for (const result of copied) expect(result.gameLogSource).not.toBe(context.gameLogSource)
 })
 
 jest.mock('js-interpreter/lib/js-interpreter.js?worker-source', () =>

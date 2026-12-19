@@ -11,6 +11,7 @@ import inventoryLayout from '../../view/application/helpers/layout/inventory.ent
 import variablesLayout from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refinedLayout from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import historyLayout from '../../view/application/helpers/layout/collector-history.entropiaflow.layout.json'
+import huntLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import crafterLayout from '../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 
@@ -18,7 +19,7 @@ type NativeOptions = { signal?: AbortSignal; timeoutMs?: number }
 const auditedBuiltinLayouts = [globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
 // These formulas preserve the tracked input objects, but are not necessarily
 // eligible for the separate native layout evaluator below.
-const cacheSafeBuiltinLayouts = [STANDARD_CHOOSER_FORMULA, historyLayout.formulaJavaScript, crafterLayout.formulaJavaScript]
+const cacheSafeBuiltinLayouts = [STANDARD_CHOOSER_FORMULA, historyLayout.formulaJavaScript, crafterLayout.formulaJavaScript, huntLayout.formulaJavaScript]
 export function isAuditedDirectLayout(code?: string): boolean { return !code?.trim() || auditedBuiltinLayouts.includes(code) || cacheSafeBuiltinLayouts.includes(code) }
 // Only names produced by the owned standalone sources and audited modules are
 // accepted here. Unknown roots and dynamic access may expose inventory aliases.

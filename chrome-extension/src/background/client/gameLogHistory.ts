@@ -159,7 +159,7 @@ class GameLogHistory implements IGameLogHistory {
                 if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
                 const result = structuredClone(snapshot)
                 if (trusted) this.trustedSnapshots.add(result)
-                if (incremental && this.source === source && source.events === cached.events && source.events.length === length && source.checkpoint === cached.checkpoint && source.resetPositions === cached.resets && source.initialClocks === cached.clocks) {
+                if (incremental && this.source === source && source.events === cached.events && source.events.length >= length && source.checkpoint === cached.checkpoint && source.resetPositions === cached.resets && source.initialClocks === cached.clocks) {
                     this.streamProjectionCache = { ...cached, length, snapshot, trusted }
                 }
                 this.record(incremental ? 'log.stream-source.incremental' : 'log.stream-source.cache-hit', started)
@@ -185,7 +185,7 @@ class GameLogHistory implements IGameLogHistory {
                 if (offset + 256 < length) await yieldJournalProjection()
             }
             if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
-            if (!includeCurrent && this.exclusiveSource && this.source === source && source.events.length === length && source.checkpoint === checkpoint && source.resetPositions === resetPositions && source.initialClocks === initialClocks) {
+            if (!includeCurrent && this.exclusiveSource && this.source === source && source.events.length >= length && source.checkpoint === checkpoint && source.resetPositions === resetPositions && source.initialClocks === initialClocks) {
                 try {
                     const result = structuredClone(snapshot)
                     this.streamProjectionCache = { source, events: source.events, length, checkpoint, resets: resetPositions, clocks: initialClocks, snapshot, trusted, seen }
