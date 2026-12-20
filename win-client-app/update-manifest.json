@@ -1,11 +1,11 @@
 {
   "applicationId": "com.entropia.flow",
-  "version": "0.2.0-dev.295",
-  "resourcesURL": "http://10.211.55.2:9147/dist/resources_v0.2.0-dev.295.neu",
+  "version": "0.2.0-dev.296",
+  "resourcesURL": "http://10.211.55.2:9147/dist/resources_v0.2.0-dev.296.neu",
   "binaryVersion": "0.2.133",
-  "binaryURL": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.295-x64.zip",
+  "binaryURL": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.296-x64.zip",
   "binaryURLs": {
-    "x64": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.295-x64.zip",
-    "arm64": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.295-arm64.zip"
+    "x64": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.296-x64.zip",
+    "arm64": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.296-arm64.zip"
   }
 }
