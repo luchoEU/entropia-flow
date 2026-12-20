@@ -5,8 +5,10 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const VERSION = '1.22.0';
-const URL = `https://github.com/microsoft/onnxruntime/releases/download/v${VERSION}/onnxruntime-win-arm64-${VERSION}.zip`;
-const ARCHIVE_SHA256 = '7008f7ff82f8e7de563a22f2b590e08e706a1289eba606b93de2b56edfb1e04b';
+const URL = `https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${VERSION}/microsoft.ml.onnxruntime.${VERSION}.nupkg`;
+const ARCHIVE_SHA256 = 'd571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a';
+const RUNTIME_ENTRY = 'runtimes/win-arm64/native/onnxruntime.dll';
+const MAX_ARCHIVE_BYTES = 150 * 1024 * 1024;
 const DLL_SHA256 = '79281671a386ed1baab9dbdbb09fe55f99577011472e9526cf9d0b468bb6bcc7';
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function verify(bytes, expected) { if (digest(bytes) !== expected) throw new Error('ARM detector runtime integrity verification failed'); }
@@ -30,10 +32,10 @@ async function prepare(options = {}) {
         const response = await (options.fetch || fetch)(URL, { signal: AbortSignal.timeout(180000) });
         if (!response.ok) throw new Error(`ARM detector runtime download failed (HTTP ${response.status})`);
         const archive = Buffer.from(await response.arrayBuffer());
-        if (archive.length > 100 * 1024 * 1024) throw new Error('ARM detector archive is too large');
+        if (archive.length > MAX_ARCHIVE_BYTES) throw new Error('ARM detector archive is too large');
         verify(archive, ARCHIVE_SHA256);
         const zip = new (require('adm-zip'))(archive);
-        const entry = zip.getEntry(`onnxruntime-win-arm64-${VERSION}/lib/onnxruntime.dll`);
+        const entry = zip.getEntry(RUNTIME_ENTRY);
         if (!entry) throw new Error('ARM detector runtime is missing from archive');
         dll = entry.getData(); verify(dll, DLL_SHA256); fs.writeFileSync(cached, dll);
     }
@@ -44,4 +46,4 @@ async function prepare(options = {}) {
     console.log('[arm-detector] Prepared native helper.');
 }
 if (require.main === module) prepare().catch(error => { console.error(`[arm-detector] ${error.message}`); process.exitCode = 1; });
-module.exports = { prepare, verify, verifyArmExe, ARCHIVE_SHA256, DLL_SHA256, URL };
+module.exports = { prepare, verify, verifyArmExe, ARCHIVE_SHA256, DLL_SHA256, URL, RUNTIME_ENTRY, MAX_ARCHIVE_BYTES };

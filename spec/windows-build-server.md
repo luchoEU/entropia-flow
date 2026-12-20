@@ -1,5 +1,5 @@
 # Windows Build Server Specification
-**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.8.0 | **Last modified:** 2026-11-14
+**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.9.0 | **Last modified:** 2026-12-02
 
 ## Contract
 
@@ -19,6 +19,7 @@
 - Build-server packages are release clients, with development-only capabilities disabled even if the server environment requests a development build.
 - Normal Windows builds use the locally available Neutralino binary and client library pinned to the configured version. Verify both against recorded hashes before packaging; fail with an actionable error if either is missing or mismatched. Updating the pinned Neutralino files is an explicit separate step, not part of each build.
 - Install Chrome extension dependencies once in the isolated build snapshot. Reuse them for the client and stream builds without modifying the shared checkout.
+- Obtain the pinned Windows ARM64 ONNX Runtime from the official Microsoft.ML.OnnxRuntime NuGet package. Verify the package and extracted runtime against pinned hashes before caching or packaging; reject missing or altered files.
 - Replace an incomplete cached CMake installation before building the OCR worker.
 - After the build worker exits, stop any lingering processes in its job and verify they exit before publishing. Never stop unrelated processes.
 - Cancellation must not stop the Windows VM, the game, the installed client, unrelated processes, or delete source files, account data, or prior successful packages.
@@ -29,6 +30,7 @@
 - Exercise repeated, stale, unknown, and late cancellation requests, a cancellation failure, a disconnected or stopped server, and a wait timeout. Verify each reports its actual or unknown state and does not affect another build.
 - Verify startup does not depend on a build-server lock, an existing lock file is removed, and a successful build publishes a matching package and manifest without exposing partial or cancelled output.
 - Verify a clean snapshot builds the Windows client when imported extension sources require extension dependencies such as `lzutf8`, `mustache`, and `@babel/standalone`. Verify pinned Neutralino files build without a download and missing or modified files stop publication.
+- Verify the ARM64 runtime can be retrieved from the pinned NuGet package and that altered archives or runtime files fail verification.
 - Verify each package contains compatible native components and the relay has the intended PE architecture. Exercise startup, login, OCR, and binary updates on x64 and ARM64 Windows, including upgrade from an existing client and rejection of an unknown architecture.
 
 ## Related specs
