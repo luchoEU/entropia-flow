@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.5.0 | **Last modified:** 2026-12-03
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 6.0.0 | **Last modified:** 2026-12-02
 
 ## Purpose and scope
 
@@ -46,18 +46,30 @@ The client is a local development build for the current Mac. Public distribution
 - Native window close buttons complete the appropriate individual-window or client shutdown without synchronously dispatching onto the current AppKit queue or producing a crash report. Run the existing cleanup exactly once, preserve other windows, services, saved data, and overlay restoration as applicable, and keep Windows behavior unchanged. Test the native close path and repeated close requests; verify editor, overlay, and main-window behavior on macOS.
 - Measure local rebuild and launch time and report the result. Cover platform adapters and shared behavior with meaningful automated tests.
 
+## Window execution modes
+
+| Mode | Window hosting | Selection |
+| --- | --- | --- |
+| Compact | Host the main client and its overlay and editor windows in one application process. Do not start a separate application or supervisor for each window. | Default for normal launches. |
+| Inspection | Give each overlay and editor its own application identity and process so computer-use tools can target it independently. | Opt in at launch. |
+
+- Document how to select each mode. Apply the selection to new and restored windows for the whole client session; switching modes requires a clean restart. Preserve saved layouts, geometry, settings, and restoration across modes.
+- Give each window a unique identity independent of its operating-system process ID. Route initialization, messages, capture, focus, geometry, close, and restoration to the intended window even when windows share a process. Closing one window must not terminate the client or another window; Exit closes the whole client and its services.
+- Both modes preserve layout interaction, capture, window ordering, menus, and the common client behavior. Independent application-level targeting by computer-use tools is required in inspection mode only. Report a capture or targeting limitation instead of silently selecting the wrong window.
+- WebKit may use separate system content processes in either mode. Measure the actual total physical footprint and process count rather than assuming one application process means one OS process or a particular saving.
+- Test concurrent windows, routing, individual close, abnormal exits, shutdown, restoration, and switching modes across restarts. On macOS exercise both modes with the same layouts and window count; compare memory after startup and idle, including WebKit and relay processes, and report measurement limitations.
+
 ## Window process memory
 
 - Keep the Mac development overlay bundle's source map separate from its executable script so normal window loads do not embed the map. Retain the map for debugging and preserve layout behavior.
-
-- Keep the memory overhead of supervising macOS overlay and editor windows low as their number grows. Avoid retaining a separate Node.js launcher and `open -W` process for the lifetime of each window; use a shared or lightweight lifecycle mechanism that reliably detects the actual application exit. Preserve independently addressable window identities, prepared-bundle reservation, cleanup, window close behavior, crash handling, and client shutdown and restoration. Never reuse a reserved bundle while its application may still be running.
+- In inspection mode, keep window supervision overhead low. Avoid retaining a separate Node.js launcher and `open -W` process for each window; reliably detect application exit and preserve bundle reservation, cleanup, crash handling, and restoration. Never reuse a reserved bundle while its application may still be running.
 - Measure process counts and memory before and after with the same number and configuration of overlays, identifying the metric and its limitations. Verify multiple concurrent windows, normal and abnormal exits, launch failures, reservation reuse, and full client shutdown with automated tests and on macOS. Report any remaining per-window application memory separately from supervisor overhead.
 - Automated launch-failure coverage must preserve the reservation and verify the failure result without displaying a macOS error dialog.
 
 ## Overlay window titles
 
 - Name each Mac overlay window after its currently displayed layout. Update the native window title when the displayed layout changes or its name changes, including for restored overlays. Use a meaningful client title until a layout name is available.
-- The macOS application menu name and Dock icon label for each overlay also show its displayed layout name and update when it changes or is renamed. Use a meaningful client name until a layout name is available; do not expose generated bundle names or identifiers as labels.
+- In inspection mode, the application menu name and Dock icon label for each overlay also show its displayed layout name and update when it changes or is renamed. Use a meaningful client name until a layout name is available; do not expose generated bundle names or identifiers as labels.
 - Multiple windows showing the same layout may have the same visible name and remain independently addressable. Preserve their identity, capture, lifecycle, and Windows behavior.
 - Test initial names, layout switching, renaming, restoration, and multiple overlays. Verify the window title, application menu name, and Dock label on macOS, including after switching layouts in an already running overlay.
 
@@ -102,7 +114,7 @@ The client is a local development build for the current Mac. Public distribution
 
 ## Application menus
 
-- Each independently addressable temporary Mac application created for an overlay or editor, including layout overview and conversation windows, exposes the same client commands as the Windows tray menu in the macOS menu bar while that application is active. The main Mac development application exposes the same commands as well. This applies to new and restored windows and preserves their independent identities and capture support.
+- The active Mac application exposes the same client commands as the Windows tray menu. This applies to the main application and to inspection-mode overlay and editor applications, including new and restored overview and conversation windows.
 - Provide **New Window** to open a new overlay, **Settings** to open the shared client settings, **Sign in** when the shared account state permits the Windows tray action, **Version** to show the Mac development build and version, and **Exit** to shut down the whole Mac development client and its owned windows and services. Keep **Sign in** hidden when unavailable, as in the Windows contract. Follow normal macOS menu conventions where the platform requires them and retain any standard window-specific commands.
 - Route actions through the main client's shared state. An auxiliary window does not start a relay, create an account session, or change saved data by opening its menu. Account-state changes update every open auxiliary application's menu. Version does not offer the Windows updater on macOS.
 - Observe native readiness before storage preparation or any other asynchronous startup work can miss the ready event. Start the main client’s menu heartbeat once storage preparation, layout reset, and recovery succeed, whether native readiness occurs before, during, or after that work. Keep client-wide actions unavailable until startup is safe; if preparation, reset, or recovery fails, report the failure without enabling those actions or changing prior data. Test each readiness ordering and startup failure, then verify the main and restored overlay menus on macOS.
@@ -117,14 +129,14 @@ The client is a local development build for the current Mac. Public distribution
 
 ## Editor inspection
 
-- Make the separate layout overview/editor window individually discoverable and capturable by the available macOS computer-use tools while the background client remains running. Preserve its editing, navigation, shared data, window lifecycle, and existing Windows behavior.
+- In inspection mode, make the layout overview/editor window individually discoverable and capturable by the available macOS computer-use tools while the background client remains running. Preserve editing, navigation, shared data, window lifecycle, and existing Windows behavior in both modes.
 - Closing an editor finishes its local cleanup and terminates without a macOS crash report; the background client, relay, other editors, and saved data remain intact. Verify this for overview and conversation windows and cover platform-specific close handling with automated tests.
 - Validate targeting the editor, reading its accessibility content, and capturing its visible content with multiple client windows open. Report specific tooling limitations without bypassing macOS permissions or exposing account data.
 
 ## Overlay inspection
 
-- Individual close and later restoration follow the [common overlay lifecycle contract](client-common.md#overlay-close-and-restoration), including separate temporary Mac app processes and native close actions.
-- Make every new and restored macOS overlay individually discoverable, selectable, and capturable by the available computer-use tools while the background client and other overlays remain running. Give each overlay an independently addressable application identity, as already done for editor windows; a shared title or bundle identifier must not cause inspection to select the background client instead.
+- Individual close and later restoration follow the [common overlay lifecycle contract](client-common.md#overlay-close-and-restoration) in both modes.
+- In inspection mode, make every new and restored overlay individually discoverable, selectable, and capturable by the available computer-use tools while the background client and other overlays remain running. A shared title must not cause inspection to select the wrong window.
 - Overlays support selection, restoration, data delivery, window ordering and resizing, and independent closing. Closing an overlay or exiting the client cleans up its processes and temporary application bundle without a crash report or loss of saved data.
 - Verify on macOS that the overlay can be selected by the computer-use tool, its accessibility content can be read, and its screenshot can be captured alongside another overlay. Exercise both new and restored overlays and test process, failure, and cleanup behavior. Report tooling limitations without bypassing macOS permissions.
 
