@@ -38,6 +38,7 @@ import { OpeningOperationBatch, recordLayoutTiming, recordStreamOperation, flush
 import { platform } from './clientPlatform';
 import { definitionRequestExpired, editorOpenResultKey, layoutWindowData } from './editorOpen';
 import { StreamStartup } from './streamAvailability';
+import { refinedMarkupResultKey } from './refinedMarkupBridge';
 import { saveRefinedFailure, DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
 import { readDirectRelayCredentials } from './directOverlayChannel';
 import { StatePublicationGate } from './statePublicationGate';
@@ -489,7 +490,7 @@ async function connectWebSocket() {
             case 'refined-markup-result': {
                 const { requestId, error } = message.data ?? {};
                 if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
-                    void Neutralino.storage.setData(`refined-markup-result-${requestId}`, JSON.stringify(error ? { error } : { ok: true }));
+                    void Neutralino.storage.setData(refinedMarkupResultKey(requestId), JSON.stringify(error ? { error } : { ok: true }));
                 break;
             }
             case 'overlay-instance-result': {
@@ -836,7 +837,7 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                     case 'refined-markup-request': {
                         const { requestId, name, value, unit } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
-                        const resultKey = `refined-markup-result-${requestId}`;
+                        const resultKey = refinedMarkupResultKey(requestId);
                         if (operatingMode === 'standalone') {
                             try {
                                 if (!standaloneStream || !await standaloneStream.command('refined-markup', { name, value, unit })) throw new Error('Backend is unavailable');

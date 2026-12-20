@@ -1,10 +1,13 @@
 import { sendMessageToMain } from './messages';
 import { saveRefinedFailure, directCommandError, type RefinedFailureDetails } from './directRelayMain';
 
+/** 50 characters with a UUID, the longest key Neutralino storage accepts. */
+export function refinedMarkupResultKey(requestId: string): string { return `markup-result-${requestId}`; }
+
 /** Request a backend save and wait for its acknowledgement, including failures. */
 export async function saveRefinedMarkup(name: string, value: string, unit: string): Promise<void> {
     const requestId = crypto.randomUUID();
-    const key = `refined-markup-result-${requestId}`;
+    const key = refinedMarkupResultKey(requestId);
     const started = Date.now();
     let phase: RefinedFailureDetails['phase'] = 'queued';
     let reason: RefinedFailureDetails['reason'] = 'delivery-failed';

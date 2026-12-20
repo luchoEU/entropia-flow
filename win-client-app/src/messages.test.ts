@@ -5,6 +5,29 @@ import { DirectOverlayChannel } from './directOverlayChannel';
 import { saveRefinedMarkup } from './refinedMarkupBridge';
 
 describe('window message queue', () => {
+    it('receives a refined markup acknowledgement through storage that enforces the key limit', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS, previousPath = (globalThis as any).NL_PATH;
+        const checkKey = (key: string) => { if (!/^[a-zA-Z0-9_-]{1,50}$/.test(key)) throw { code: 'NE_ST_INVSTKY', message: 'Invalid storage key' }; };
+        (globalThis as any).NL_OS = 'Linux'; (globalThis as any).NL_PATH = '/test';
+        (globalThis as any).Neutralino = { os: { getPath: async () => '/test' }, debug: { log: async () => {} }, filesystem: { createDirectory: async () => {}, writeFile: async () => {} }, storage: {
+            setData: async (key: string) => { checkKey(key); },
+            getData: async (key: string) => { checkKey(key); return JSON.stringify({ ok: true }); },
+        } };
+        setOverlayDirectChannel();
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = saveRefinedMarkup('Force Nexus', '101', '%');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(result).resolves.toBeUndefined();
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; (globalThis as any).NL_PATH = previousPath; }
+    });
     it('records a sanitized backend validation failure with a correlated request', async () => {
         // ============================================================================
         // ARRANGE
