@@ -5319,7 +5319,7 @@ test.each([false, true])('holds hunting return and its tooltip across refreshes 
     expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (2.8 * 100))
     expect(refreshed.dpp).toBe('2.80')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
-    expect(next.return_).toBe('33.33%')
+    expect(next.return_).toBe('50.00%')
     expect(reset.return_).toBe('')
 })
 

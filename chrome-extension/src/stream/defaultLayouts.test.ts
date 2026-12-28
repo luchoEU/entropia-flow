@@ -1,4 +1,4 @@
-import { createInitialStreamState, inheritBuiltinLayoutSpecifications, resetLegacyDefinitions, upgradeNavigationChooser } from './defaultLayouts'
+import { createInitialStreamState, inheritBuiltinLayoutSpecifications, resetLegacyDefinitions, upgradeNavigationChooser, removeRetiredBuiltinLayouts } from './defaultLayouts'
 import { exportToSavedLayout, savedToExportLayout, savedToRenderLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript, executeDirectJavaScript } from '../background/client/formulaJavaScript'
@@ -7,7 +7,7 @@ import { serialize, deserialize } from 'v8'
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
-import { PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
+import { PRE_SIGN_IN_CHOOSER_FORMULA, PRE_SIGN_IN_CHOOSER_HTML, PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 
 describe('default stream layouts', () => {
     it('uses shared Globals data without mutating events and tolerates missing modules', () => {
@@ -97,7 +97,7 @@ describe('default stream layouts', () => {
         // ARRANGE
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.chooser']
-        layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA.replace('🎣 Fisher', '🎣 Angler')
+        layout.formulaJavaScript = PRE_SIGN_IN_CHOOSER_FORMULA.replace('🎣 Fisher', '🎣 Angler')
         const custom = { ...layout, formulaJavaScript: layout.formulaJavaScript + ' // custom' }
         // ============================================================================
         // ACT
@@ -175,7 +175,7 @@ describe('default stream layouts', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(values).toMatchObject({ lastInterval: '0.2 s', topHits: 3 })
+            expect(values).toMatchObject({ lastInterval: '0.2 s', topHits: 2 })
             expect(single).toMatchObject({ lastInterval: 'Unavailable', topHits: 1 })
             expect(html).toContain('between last hits')
             expect(html).toContain('0.2 s')
@@ -220,7 +220,7 @@ describe('default stream layouts', () => {
             expect(invalid).toMatchObject({ interval: 1, hitCount: 1 })
             expect(html).toContain('hits in 2 s')
             expect(html).toContain('Edit hit interval')
-            expect(layout.resizeMode).toBe('reflow')
+            expect(layout.resizeMode).toBe('scale')
         } finally { jest.useRealTimers() }
     })
     it('sorts each displayed column in both directions', () => {
@@ -696,7 +696,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.inventory-change', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.inventory-change', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
 
         // ============================================================================
         // ACT
@@ -1241,4 +1241,95 @@ it('only assigns a missing imported specification when its bundled match is uniq
     expect(changed.layoutSpecification).toBeUndefined()
     expect(ambiguous.layoutSpecification).toBeUndefined()
     expect(cleared.layoutSpecification).toBe('')
+})
+
+describe('layout menu sign-in', () => {
+    const menu = (accountStatusSource?: { status: string; avatar: string }) => {
+        const nav = { canManage: true, roles: ['hunter'], layouts: [{ id: 'one', name: 'One', roles: [] }] }
+        const context = { layoutNavigation: nav, ...(accountStatusSource ? { accountStatusSource } : {}) }
+        const values = Object.fromEntries(executeLayoutJavaScript(STANDARD_CHOOSER_FORMULA, context).map(value => [value.name, value.value])) as any
+        return renderHtmlTemplate(STANDARD_CHOOSER_HTML, values)
+    }
+
+    it('offers Sign In next to Manage layouts and keeps the roles and layouts', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const account = { status: 'signed-out', avatar: '' }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const html = menu(account)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(html).toMatch(/Manage layouts<\/button><button[^>]*data-stream-action="account-sign-in"[^>]*>Sign In/)
+        expect(html).toContain('data-stream-action="layout-role"')
+        expect(html).toContain('data-stream-action="layout-select"')
+    })
+
+    it('hides Sign In when signed in, signing in, or connected to the extension', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const accounts = [{ status: 'waiting', avatar: 'Avatar' }, { status: 'signing-in', avatar: '' }, undefined]
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const menus = accounts.map(menu)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const html of menus) expect(html).not.toContain('account-sign-in')
+    })
+
+    it('adds Sign In to an unmodified saved menu', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.chooser']
+        layout.htmlTemplate = PRE_SIGN_IN_CHOOSER_HTML
+        layout.formulaJavaScript = PRE_SIGN_IN_CHOOSER_FORMULA
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        upgradeNavigationChooser(layout)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.htmlTemplate).toBe(STANDARD_CHOOSER_HTML)
+        expect(layout.formulaJavaScript).toBe(STANDARD_CHOOSER_FORMULA)
+    })
+})
+
+describe('retired built-in layouts', () => {
+    it('is not shipped, and drops saved built-in copies while keeping the user\'s own', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const stream = {
+            layouts: { 'entropiaflow.refined': { readonly: true }, mine: { readonly: false } } as Record<string, { readonly?: boolean }>,
+            trashLayouts: { 'entropiaflow.refined': { readonly: false } } as Record<string, { readonly?: boolean }>,
+        }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const shipped = Object.keys(createInitialStreamState().layouts)
+        const changed = removeRetiredBuiltinLayouts(stream)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(shipped).not.toContain('entropiaflow.refined')
+        expect(changed).toBe(true)
+        expect(Object.keys(stream.layouts)).toEqual(['mine'])
+        expect(Object.keys(stream.trashLayouts)).toEqual(['entropiaflow.refined'])
+    })
 })

@@ -30,7 +30,7 @@ protocol CredentialBackend {
 struct SystemCredentialBackend: CredentialBackend {
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.entropia.flow.macdev.account-login",
+         kSecAttrService as String: (Bundle.main.bundleIdentifier == "com.entropia.flow.mac.login" ? "com.entropia.flow.mac" : "com.entropia.flow.macdev") + ".account-login",
          kSecAttrAccount as String: "saved-login",
          kSecAttrSynchronizable as String: false]
     }

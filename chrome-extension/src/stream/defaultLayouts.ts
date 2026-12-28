@@ -1,5 +1,5 @@
 import builtinLayoutSpecifications from './builtinLayoutSpecifications.json'
-import { MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_FORMULA, PREVIOUS_ERROR_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
+import { MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_FORMULA, PREVIOUS_ERROR_CHOOSER_HTML, PRE_SIGN_IN_CHOOSER_FORMULA, PRE_SIGN_IN_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
 import { exportToSavedLayout } from './data.convert'
@@ -20,7 +20,6 @@ import historyLayout from '../view/application/helpers/layout/collector-history.
 import inventoryLayout from '../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import crafterLayout from '../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import craftingLayout from '../view/application/helpers/layout/crafting.entropiaflow.layout.json'
-import refinedLayout from '../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import receivedDamageLayout from '../view/application/helpers/layout/received-damage.entropiaflow.layout.json'
 import skillsLayout from '../view/application/helpers/layout/skills.entropiaflow.layout.json'
 
@@ -67,7 +66,6 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.received-damage': loadBuiltinLayout(receivedDamageLayout as StreamExportLayout),
             'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),
             'entropiaflow.variables': loadBuiltinLayout(variablesLayout as StreamExportLayout),
-            'entropiaflow.refined': loadBuiltinLayout(refinedLayout),
             'entropiaflow.crafter': loadBuiltinLayout(crafterLayout as StreamExportLayout),
             'entropiaflow.crafting': loadBuiltinLayout(craftingLayout as StreamExportLayout),
             'entropiaflow.history': loadBuiltinLayout(historyLayout as StreamExportLayout),
@@ -79,6 +77,16 @@ function createInitialStreamState(): StreamStateIn {
 }
 
 /** Attach authored requirements to the matching bundled definitions. */
+/** Built-ins that are no longer shipped. Saved read-only copies go; a user's own copies stay. */
+const RETIRED_BUILTIN_LAYOUT_IDS = ['entropiaflow.refined']
+export function removeRetiredBuiltinLayouts(stream: { layouts?: Record<string, { readonly?: boolean }>, trashLayouts?: Record<string, { readonly?: boolean }> }): boolean {
+    let changed = false
+    for (const records of [stream.layouts, stream.trashLayouts]) for (const id of RETIRED_BUILTIN_LAYOUT_IDS) {
+        if (records?.[id]?.readonly) { delete records[id]; changed = true }
+    }
+    return changed
+}
+
 function applyBuiltinLayoutSpecifications(layouts: StreamStateIn['layouts']): void {
     for (const [id, specification] of Object.entries(builtinLayoutSpecifications)) {
         if (layouts[id]) layouts[id].layoutSpecification = specification
@@ -109,9 +117,9 @@ function upgradeNavigationChooser(layout?: StreamSavedLayout): boolean {
     const builtin = createInitialStreamState().layouts['entropiaflow.chooser']
     if (!layout) return false
     let changed = false
-    const oldAnglerFormula = STANDARD_CHOOSER_FORMULA.replace('🎣 Fisher', '🎣 Angler')
-    if (layout.formulaJavaScript === PREVIOUS_CHOOSER_FORMULA || layout.formulaJavaScript === oldAnglerFormula) { layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true }
-    if ((layout.htmlTemplate !== PRIOR_STANDARD_CHOOSER_HTML && layout.htmlTemplate !== PREVIOUS_ERROR_CHOOSER_HTML) || layout.cssTemplate !== builtin.cssTemplate || layout.formulaJavaScript !== STANDARD_CHOOSER_FORMULA) return changed
+    const oldAnglerFormula = PRE_SIGN_IN_CHOOSER_FORMULA.replace('🎣 Fisher', '🎣 Angler')
+    if ([PREVIOUS_CHOOSER_FORMULA, PRE_SIGN_IN_CHOOSER_FORMULA, oldAnglerFormula].includes(layout.formulaJavaScript ?? '')) { layout.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true }
+    if (![PRIOR_STANDARD_CHOOSER_HTML, PREVIOUS_ERROR_CHOOSER_HTML, PRE_SIGN_IN_CHOOSER_HTML].includes(layout.htmlTemplate ?? '') || layout.cssTemplate !== builtin.cssTemplate || layout.formulaJavaScript !== STANDARD_CHOOSER_FORMULA) return changed
     layout.htmlTemplate = STANDARD_CHOOSER_HTML
     layout.dependencies = [...new Set([...(layout.dependencies ?? []), 'layoutNavigation'])]
     return true

@@ -1,3 +1,6 @@
+import refinedFixture from '../../chrome-extension/src/stream/fixtures/refined-calculator.fixture.json';
+import { exportToSavedLayout } from '../../chrome-extension/src/stream/data.convert';
+import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import InventoryManager from '../../chrome-extension/src/background/inventory/inventory';
 import InventoryStorage from '../../chrome-extension/src/background/inventory/inventoryStorage';
 import { describe, expect, it, mock } from 'bun:test';
@@ -1132,6 +1135,9 @@ describe('standalone stream runtime', () => {
         const sent: any[] = [];
         const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
             new StandaloneStorage(storage, 'signed-out'), async delta => { sent.push(delta); });
+        const stream = await api.loadStream();
+        stream.layouts['entropiaflow.refined'] = { ...exportToSavedLayout(refinedFixture as any), readonly: false };
+        await area.set(STORAGE_VIEW_STREAM, stream);
         await runtime.start();
         await runtime.command('used-layouts', ['entropiaflow.refined']);
         // ============================================================================

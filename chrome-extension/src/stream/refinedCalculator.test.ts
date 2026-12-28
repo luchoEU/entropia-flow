@@ -2,9 +2,13 @@ import { calculateRefined, captureRefinedCalculatorFocus, fitRefinedCalculatorVi
 import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 import legacyRefined from './fixtures/refined-legacy.fixture.json'
+import refinedFixture from './fixtures/refined-calculator.fixture.json'
+import { exportToSavedLayout } from './data.convert'
 import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 import { bindLayoutClick } from './layoutClick'
 import { captureLayoutSearch, restoreLayoutSearch } from './layoutSearch'
+
+const refinedLayout = () => exportToSavedLayout(refinedFixture as any)
 
 describe('refined calculator', () => {
     it.each([
@@ -21,7 +25,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = {
             'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 },
             'Diluted Sweat': { value: '101', unit: '%', kValue: 10 }, Sweetstuff: { value: '110', unit: '%', kValue: 10 }, Fruit: { value: '6', unit: '/k', kValue: .01 },
@@ -42,7 +46,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = {
             'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 },
             'Diluted Sweat': { value: '101', unit: '%', kValue: 10 }, Sweetstuff: { value: '110', unit: '%', kValue: 10 }, Fruit: { value: '6', unit: '/k', kValue: .01 },
@@ -63,7 +67,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const roots = [document.createElement('div'), document.createElement('div')]
         const dispatch = jest.fn()
         const render = (root: HTMLElement, error: string) => {
@@ -92,7 +96,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
         // ============================================================================
         // ACT
@@ -109,7 +113,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
         // ============================================================================
         // ACT
@@ -131,7 +135,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = {
             'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 },
             'Diluted Sweat': { value: '101', unit: '%', kValue: 10 }, Sweetstuff: { value: '110', unit: '%', kValue: 10 }, Fruit: { value: '6', unit: '/k', kValue: .01 },
@@ -153,7 +157,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         // ============================================================================
         // ACT
         // ============================================================================
@@ -170,7 +174,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const source = createInitialStreamState().layouts['entropiaflow.refined']
+        const source = refinedLayout()
         const copy = { ...source, name: 'My calculator', readonly: false }
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
         const calculate = (state: Record<string, string>) => Object.fromEntries(executeLayoutJavaScript(copy.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups }, ...state }).map(item => [item.name, item.value]))
@@ -196,7 +200,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
         const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups } }).map(item => [item.name, item.value]))
         const root = document.createElement('div')
@@ -221,7 +225,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = refinedLayout()
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
         const template = (data: any) => renderHtmlTemplate(layout.htmlTemplate!, Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, data).map(item => [item.name, item.value])))
         const root = document.createElement('div')
@@ -328,7 +332,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const css = createInitialStreamState().layouts['entropiaflow.refined'].cssTemplate!
+        const css = refinedLayout().cssTemplate!
         const rules = [...css.matchAll(/\.refined-calculator\s*\{([^}]*)\}/g)]
         const widths = rules.flatMap(rule => [...rule[1].matchAll(/(?:^|;)\s*width\s*:\s*([^;]+)/g)].map(match => match[1].trim()))
         // ============================================================================

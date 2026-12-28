@@ -103,7 +103,8 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Cover captured and retargeted pointer events, dragging, a subsequent click, and keyboard activation with regression tests. Verify window bounds, equal margins, tooltip, and size restoration on Windows and macOS.
 
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
-- When the pointer approaches the overlay's close control, temporarily enlarge the control to match the expanded icons. Return it to its compact size when the pointer leaves, while keeping its close action available. Verify the hover and exit behavior without changing minimized-overlay controls.
+- Hovering anywhere over an expanded overlay shows the top-left minimize and top-right close controls at the same full size as the other controls. They do not start small or change size when the pointer approaches. Hovering the top-left control still reveals the remaining controls. Verify the hover and exit behavior on macOS and Windows without changing minimized-overlay controls.
+- The overlay control that opens a new window with the layout menu behaves like the tray's **New Window**: every activation opens one overlay showing the complete layout menu, with its roles and layouts once their data is available. A window that is slow to start or fails to start does not block later activations. Cover repeated activations and a failed start with automated tests, and verify on Windows.
 
 ## Background window
 

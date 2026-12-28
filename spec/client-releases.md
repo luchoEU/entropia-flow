@@ -1,5 +1,5 @@
-# Windows Client Release Specification
-**Status:** Final contract for public Windows client downloads and updates. | **Version:** 1.1.0 | **Last modified:** 2026-12-25
+# Client Release Specification
+**Status:** Public Windows downloads and updates are final; the macOS release awaits review. | **Version:** 2.0.0 | **Last modified:** 2026-12-28
 
 ## Manifests
 
@@ -48,9 +48,26 @@ Published release files are never replaced. A fix gets a new version.
 - Leaves the file unchanged if any check fails.
 - Does not create releases, commit, or push.
 
+## macOS release
+
+| Item | Value |
+| --- | --- |
+| Supported Macs | Apple silicon with macOS 15 or later |
+| File | `EntropiaFlowClient_vX.Y.Z-mac-arm64.zip`, holding `Entropia Flow.app` |
+| Version | Same `X.Y.Z` and release tag as Windows |
+| Build | A local command on a Mac, from the tagged commit |
+| Signing | Ad hoc, without notarization |
+| Updates | Manual download; the client does not install updates |
+
+- The app runs on a Mac without the source code, Node.js, Homebrew or Python. It contains the relay, login host, OCR engines and their models.
+- The app is a release client with its own bundle identifier, separate from the development app. It stores data and diagnostics in `Documents/Entropia Flow`, as defined in the [common client specification](client-common.md). Nothing is written inside the app bundle.
+- **Version** shows the release version.
+- Release notes explain how to open the app: after the first blocked launch, choose **Open Anyway** in System Settings > Privacy & Security.
+- The release manifest command also checks that the published Mac file matches the local build. The manifest holds no Mac address.
+
 ## Release order
 
-1. Build the release version.
+1. Build the Windows and macOS release versions from the same commit.
 2. Create the GitHub release as a draft, check it, and publish it.
 3. Run the release manifest command.
 4. Merge the manifest into `main`.
@@ -62,7 +79,10 @@ Published release files are never replaced. A fix gets a new version.
 - On x64 and ARM64 Windows, download a release without a GitHub account and run it.
 - Update an installed release to a newer one, both resources only and full package.
 
+- On an Apple silicon Mac without development tools, download the release, open it, sign in, read a game log, and run each OCR feature.
+
 ## Related specs
 
 - [Windows build server](windows-build-server.md)
 - [Standalone Windows client](standalone-client.md)
+- [macOS client](macos-development-client.md)

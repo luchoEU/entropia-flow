@@ -1,8 +1,8 @@
 // A job is not reported cancelled until its entire process tree has been stopped
 // and the root process has closed. Never publish after a cancellation request.
 class BuildController {
-    constructor(root, start, publish = async () => {}, stop = stopProcessTree) {
-        this.root = root; this.start = start; this.publish = publish; this.stop = stop;
+    constructor(root, start, publish = async () => {}, stop = stopProcessTree, publishFailed = () => {}) {
+        this.root = root; this.start = start; this.publish = publish; this.stop = stop; this.publishFailed = publishFailed;
         this.states = new Map(); this.active = undefined;
     }
     enqueue(id) { if (this.states.has(id)) throw new Error('duplicate build id'); this.states.set(id, 'QUEUED'); }
@@ -28,7 +28,10 @@ class BuildController {
             else {
                 this.states.set(id, 'PUBLISHING');
                 try { await this.publish(id); this.states.set(id, 'SUCCESS'); }
-                catch { this.states.set(id, 'FAILURE'); }
+                catch (error) {
+                    this.states.set(id, 'FAILURE');
+                    this.publishFailed(id, error);
+                }
             }
             if (this.active === job) this.active = undefined;
         });

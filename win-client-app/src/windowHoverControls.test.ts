@@ -41,7 +41,7 @@ function createMockElement() {
 }
 
 describe('window hover controls', () => {
-    it('enlarges the close control on hover and restores its compact size on exit', () => {
+    it('shows minimize and close at full size as soon as the overlay is hovered', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -54,25 +54,22 @@ describe('window hover controls', () => {
         style.textContent = css.replaceAll(':hover', '.test-hover');
         dom.window.document.head.appendChild(style);
         const area = dom.window.document.getElementById('entropia-flow-client-hover-area')!;
-        const close = dom.window.document.getElementById('entropia-flow-client-close')!;
-        area.classList.add('entropia-flow-client-close-visible');
+        const controls = ['minimize', 'close'].map(name => dom.window.document.getElementById(`entropia-flow-client-${name}`)!);
+        const sizes = () => controls.map(control => { const style = dom.window.getComputedStyle(control); return [style.width, style.height]; });
 
         // ============================================================================
         // ACT
         // ============================================================================
-        const compact = dom.window.getComputedStyle(close).width;
-        close.classList.add('test-hover');
-        const hovered = dom.window.getComputedStyle(close);
-        const hoveredSize = [hovered.width, hovered.height];
-        close.classList.remove('test-hover');
-        const exited = dom.window.getComputedStyle(close).width;
+        area.classList.add('test-hover', 'entropia-flow-client-close-visible');
+        const hovered = sizes();
+        controls.forEach(control => control.classList.add('test-hover'));
+        const pointed = sizes();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(compact).toBe('10px');
-        expect(hoveredSize).toEqual(['20px', '20px']);
-        expect(exited).toBe('10px');
+        expect(hovered).toEqual([['20px', '20px'], ['20px', '20px']]);
+        expect(pointed).toEqual(hovered);
         dom.window.close();
     });
     it('centers only the restore icon in the minimized square', () => {

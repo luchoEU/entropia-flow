@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # Version 0.2.0 - 2026-12-25
 
 ### Added
+- Add a macOS app for Apple silicon with macOS 15 or later.
 - Add a command that writes the public update manifest for GitHub releases.
 - Add an Angler layout that records game-log loot with UTC time and radar location.
 - Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
@@ -23,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allow session reset with missing optional mining storage and show readable layout action errors.
 - Clear Mining Resources along with map drops when a session is reset.
 - Restore Hunting calculations and refresh status using shared module data.
+- Resize Windows overlays smoothly, keeping Scale layout proportions while dragging.
+- Sign in from the layout menu, next to Manage layouts.
+- Show the minimize and close overlay controls at full size.
+- Open a new window from the layout menu button on every click.
+- Remove Refined Calculator from the built-in layouts.
 - Render inline SVG layouts without assigning read-only DOM properties.
 
 # Version 0.2.0-dev.119 - [Unreleased]

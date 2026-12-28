@@ -1,8 +1,10 @@
 import { showPopupError } from './popupDiagnostics';
 import { clientVersion } from "./const";
+import { developmentClient } from "./buildMode";
 import { Socket } from "./socket";
 import { Updater } from "./updater";
 import { openGameWindow, openSettingsWindow } from "./windows";
+import { openNewOverlay } from "./newOverlay";
 import { accountNeedsSignIn } from './accountControls';
 import { trayIcon, trayMenuItems } from './trayMenu';
 import { closeEditorWindow } from './clientPlatform';
@@ -45,11 +47,11 @@ async function onTrayMenuItemClicked(event: any) {
             openSettingsWindow();
             break;
         case "NEW":
-            openGameWindow();
+            void openNewOverlay('tray', () => openGameWindow());
             break;
         case "VERSION": {
             if (NL_OS !== 'Windows') {
-                await Neutralino.os.showMessageBox('About', `Entropia Flow Client version ${clientVersion}\nMac development build`);
+                await Neutralino.os.showMessageBox('About', `Entropia Flow Client version ${clientVersion}${developmentClient ? '\nMac development build' : ''}`);
                 break;
             }
             const result = await Neutralino.os.showMessageBox(

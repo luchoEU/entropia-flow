@@ -8,7 +8,7 @@ import { definitionOnly, exportToSavedLayout, removeLegacyLayoutSpecifications }
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
 import { initialSharedModules, initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../../stream/defaultFormulaModules'
-import { createInitialStreamState, inheritBuiltinLayoutSpecifications, upgradeNavigationChooser } from '../../../stream/defaultLayouts'
+import { createInitialStreamState, inheritBuiltinLayoutSpecifications, upgradeNavigationChooser, removeRetiredBuiltinLayouts } from '../../../stream/defaultLayouts'
 import { favoritesAtom } from './role'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
 
@@ -148,12 +148,13 @@ export async function initializeStreamFromStorage(): Promise<void> {
       // (e.g. new description/roles fields) take effect without clearing storage.
       // User data (background, stared flag, and state) is preserved.
       const layouts = { ...storedState.layouts }
+      removeRetiredBuiltinLayouts({ layouts, trashLayouts: storedState.trashLayouts })
       for (const [id, builtin] of Object.entries(initialStateIn.layouts)) {
         if (layouts[id]) {
           layouts[id] = mergeBuiltinLayoutWithStoredData(builtin, layouts[id])
         }
       }
-      for (const id of ['entropiaflow.chooser', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.received-damage']) {
+      for (const id of ['entropiaflow.chooser', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.received-damage']) {
         if (!layouts[id] && !storedState.trashLayouts?.[id]) layouts[id] = initialStateIn.layouts[id]
       }
       cachedStreamData = { ...storedState, layouts, view: normalizeStreamView(storedState.view ?? [], layouts), modules: initialSharedModules(storedState.modules) }

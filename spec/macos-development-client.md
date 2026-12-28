@@ -9,7 +9,7 @@ Shared desktop requirements, including remembered sign-in credentials, are defin
 
 The relay uses Go interfaces and platform-specific files for operating-system services. The client uses shared TypeScript interfaces with platform-specific implementations. Common behavior resides in shared code.
 
-The client is a local development build for the current Mac. Public distribution, code signing, notarization, and macOS auto-update are outside scope. The Windows updater is disabled, and the Windows client and its data remain separate.
+The client is a local development build for the current Mac. The public macOS app follows the [client release specification](client-releases.md#macos-release). Notarization and macOS auto-update are outside scope. The Windows updater is disabled, and the Windows client and its data remain separate.
 
 ## Contract
 

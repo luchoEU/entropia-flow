@@ -177,6 +177,7 @@ const layoutActions = createLayoutManagementActions({
     download: async (name, json) => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
     copy: value => Neutralino.clipboard.writeText(value),
     close: () => closeOverlay(true),
+    signIn: () => sendMessageToMain('account-sign-in', {}),
     getState: key => overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId)?.[key] ?? (definitionPreview?.overlayId === _overlayId && definitionPreview.layoutId === _layoutId ? definitionPreview.data[key] : undefined),
     setState: (key, value) => { if (key === 'layoutSnapshotIds') definitionPreview = undefined; return sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key, value }, 'chrome-extension'); },
     isActive: () => _layoutId === actionLayout,
@@ -761,6 +762,9 @@ let _restoredLayoutZoom: { layoutId: string; zoom: number; size: { width: number
 let _lastSelectedLayoutId: string | undefined;
 let _resizeIdentity = '';
 let indicatorMode: 'scale' | 'reflow' = 'scale';
+let _overlayResizeKind: 'none' | 'free' | 'locked' = 'none';
+/** How an edge drag may change this overlay: a minimized one cannot be resized. */
+function overlayResizeKind(): 'none' | 'free' | 'locked' { return _overlayResizeKind; }
 function updateSizeIndicator(available: boolean) {
     const indicator = document.getElementById('entropia-flow-client-size-indicator');
     if (!indicator) return;
@@ -968,7 +972,8 @@ async function renderNow(s: RenderRequest) {
         } : undefined);
         traceRender('native-size-complete');
         definitionFirstContentTiming.mark(s.layoutId, 'size-complete', Date.now());
-        if (!s.minimized) {
+        // A Windows drag is measured against the size it started from.
+        if (!s.minimized && !(NL_OS !== 'Darwin' && isNativeUserResize())) {
             _previousLayoutSize = { ...size };
             if (NL_OS === 'Darwin' && userSize && !isNativeUserResize() && (layout.resizeMode ?? 'scale') === 'scale') {
                 if (!savedUserSize || size.width !== savedUserSize.width || size.height !== savedUserSize.height) acceptNativeSizeChoice(size);
@@ -1022,6 +1027,7 @@ async function renderNow(s: RenderRequest) {
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
     if (minimizeButton) { minimizeButton.title = s.minimized ? 'Restore' : 'Minimize'; minimizeButton.setAttribute('aria-label', minimizeButton.title); }
     indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
+    _overlayResizeKind = s.minimized ? 'none' : (layout?.resizeMode ?? 'scale') === 'scale' ? 'locked' : 'free';
     if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && s.layoutId !== UNAVAILABLE_LAYOUT_ID && s.layoutId !== WAITING_LAYOUT_ID && layout) {
         const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
         const match = /^scale\(([\d.]+)\)$/.exec(transform);
@@ -1435,6 +1441,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 });
 
 export {
+    overlayResizeKind,
     closeOverlay,
     saveOverlayPosition,
     completeEmptyOverlayInitialization,

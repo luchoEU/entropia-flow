@@ -2,6 +2,7 @@
 /bin
 /dist
 /.mac-dev
+/.mac-release
 /.tmp
 
 # Neutralinojs related files

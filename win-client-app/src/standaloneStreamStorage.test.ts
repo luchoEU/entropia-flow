@@ -1233,7 +1233,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(25);
+        expect(Object.keys(initial.layouts)).toHaveLength(24);
         expect(reloaded.layouts['entropiaflow.angler']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.mining']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();

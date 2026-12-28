@@ -156,10 +156,10 @@ function migrateDocumentsStorage(home, output, isRunning = legacyClientRunning) 
     } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
-function macRuntimeConfig(source) {
+function macRuntimeConfig(source, applicationId = 'com.entropia.flow.macdev') {
     return {
         ...source,
-        applicationId: 'com.entropia.flow.macdev',
+        applicationId,
         url: '/mac-dev.html',
         modes: { ...source.modes, window: { ...source.modes.window, hidden: true, title: 'Entropia Flow', exitProcessOnClose: false } },
     };

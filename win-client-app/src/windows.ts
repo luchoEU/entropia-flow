@@ -156,6 +156,8 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
         borderless: true,
         hidden: false,
         exitProcessOnClose: true,
+        // Windows overlays are resized by the client, so a Scale layout can keep its proportions.
+        ...(typeof NL_OS !== 'undefined' && NL_OS === 'Windows' ? { resizable: false } : {}),
     } as any, clientSettings); // use any since the definition is wrong in center, x, y
     try {
         await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,

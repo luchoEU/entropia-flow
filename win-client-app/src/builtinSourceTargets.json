@@ -76,10 +76,6 @@
     "file": "received-damage.entropiaflow.layout.json"
   },
   {
-    "id": "entropiaflow.refined",
-    "file": "refined.entropiaflow.layout.json"
-  },
-  {
     "id": "entropiaflow.skills",
     "file": "skills.entropiaflow.layout.json"
   },

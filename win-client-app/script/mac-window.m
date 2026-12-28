@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import "mac-bundle.h"
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 #include <unistd.h>
@@ -26,7 +27,7 @@ NSRect FlowFitFrame(NSRect frame, NSArray<NSValue *> *screens) {
 }
 
 BOOL FlowIsBackgroundWindow(NSString *bundle, NSString *title, BOOL hasWebView) {
-    return hasWebView && [bundle isEqualToString:@"com.entropia.flow.macdev"] && [title isEqualToString:@"Entropia Flow"];
+    return hasWebView && FlowIsMainBundle(bundle) && [title isEqualToString:@"Entropia Flow"];
 }
 BOOL FlowCanToggleStyle(NSWindowStyleMask style) { return (style & NSWindowStyleMaskResizable) != 0; }
 BOOL FlowCanConstrainStyle(NSWindowStyleMask style) { return (style & (NSWindowStyleMaskTitled | NSWindowStyleMaskResizable)) != 0; }
@@ -74,7 +75,7 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     if (!window) return;
     if ([message.name isEqualToString:@"flowCloseStalledOverlay"]) {
         NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
-        if (![bundle hasPrefix:@"com.entropia.flow.macdev.overlay."] || ![message.webView.URL.path isEqualToString:@"/streamView.html"] || ![message.body isEqual:@"close"]) return;
+        if (!FlowIsOverlayBundle(bundle) || ![message.webView.URL.path isEqualToString:@"/streamView.html"] || ![message.body isEqual:@"close"]) return;
         [window orderOut:nil];
         _exit(0);
     }
@@ -304,7 +305,7 @@ void FlowSetFullFrame(NSWindow *window) {
 @end
 
 __attribute__((constructor)) static void flowWindowStart(void) {
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"]) {
+    if (FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier)) {
         for (NSArray<NSString *> *pair in @[@[@"orderFront:", @"flow_orderFront:"], @[@"makeKeyAndOrderFront:", @"flow_makeKeyAndOrderFront:"], @[@"orderFrontRegardless", @"flow_orderFrontRegardless"]]) {
             Method original = class_getInstanceMethod(NSWindow.class, NSSelectorFromString(pair[0]));
             Method replacement = class_getInstanceMethod(NSWindow.class, NSSelectorFromString(pair[1]));

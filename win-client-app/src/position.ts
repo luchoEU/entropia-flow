@@ -38,7 +38,7 @@ let _snap = {
 }
 async function keepWindowOnScreen(updateSnap = true) {
     const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
-    if (mac && _overlayDragging) return;
+    if (_nativeUserResize || mac && _overlayDragging) return;
     const dragRevision = _dragRevision;
     if (!_screens?.find || _screens.length === 0) {
         console.log('No screens information');
@@ -48,7 +48,7 @@ async function keepWindowOnScreen(updateSnap = true) {
     const epoch = _resizeEpoch;
     const windowSize = await Neutralino.window.getSize();
     const windowPos = await Neutralino.window.getPosition();
-    if (mac && (_nativeUserResize || _overlayDragging || dragRevision !== _dragRevision || epoch !== _resizeEpoch)) return;
+    if (_nativeUserResize || mac && (_overlayDragging || dragRevision !== _dragRevision || epoch !== _resizeEpoch)) return;
 
     let x = windowPos.x;
     let y = windowPos.y;
@@ -168,7 +168,7 @@ async function resizeContentWindow(size: ViewportSize, epoch: number): Promise<v
 async function setContentSize(content: ViewportSize, minimized = false, constrained = false, onSettled?: (size: ViewportSize) => void): Promise<ViewportSize> {
     if (!minimized && !_minimizedSize) captureUserResize();
     _minimizedSize = minimized;
-    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && _nativeUserResize) return viewport();
+    if (_nativeUserResize) return viewport();
     const size = minimized ? { width: MINIMIZED_OVERLAY_SIZE, height: MINIMIZED_OVERLAY_SIZE }
         : constrained ? content : _sizePreference.target(content, false);
     if (constrained && !minimized && (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin')) _sizePreference.constrain(size);

@@ -88,6 +88,9 @@ func skillProgress(ctx context.Context, stage string) {
 }
 
 type skillRPC struct {
+	Pid             int                    `json:"pid"`
+	Edges           string                 `json:"edges"`
+	LockAspect      bool                   `json:"lockAspect"`
 	MapID           string                 `json:"mapId"`
 	MapDirectory    string                 `json:"mapDirectory"`
 	MapTile         string                 `json:"mapTile"`
@@ -1224,6 +1227,11 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	}
 	switch request.Action {
+	case "window-resize-drag":
+		go func() {
+			skillRespond(owner, request.RequestID, true, dragResizeWindow(owner.done, request.Pid, request.Edges, request.LockAspect))
+		}()
+		return
 	case "map-catalog", "map-list", "map-tile", "map-data-directory":
 		go func() {
 			if request.Action == "map-data-directory" {

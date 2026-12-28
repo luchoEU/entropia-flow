@@ -164,6 +164,36 @@ describe('window content sizing', () => {
         expect(sizes).toEqual([{ width: 500, height: 300 }, { width: 28, height: 28 }]);
     });
 
+    it('leaves a Windows overlay alone while the user resizes it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize, nativeResizeChanged } = await import('./position');
+        const viewport = { innerWidth: 500, innerHeight: 260, addEventListener: () => {} };
+        const sizes: Array<{ width: number; height: number }> = [];
+        (globalThis as any).window = viewport;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { window: {
+            setSize: async (size: { width: number; height: number }) => { sizes.push({ ...size }); },
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            move: async () => {},
+        } };
+        restoreUserContentSize({ width: 400, height: 250 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        nativeResizeChanged(true);
+        const size = await setContentSize({ width: 480, height: 300 }, false, true);
+        const duringGesture = [...sizes];
+        restoreUserContentSize();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(duringGesture).toEqual([]);
+        expect(size).toEqual({ width: 500, height: 260 });
+    });
+
     it('resizes a Mac overlay without a temporary position change', async () => {
         // ============================================================================
         // ARRANGE

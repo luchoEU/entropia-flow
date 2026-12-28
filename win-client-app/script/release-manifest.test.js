@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { writeReleaseManifest } = require('./release-manifest');
 
-const names = version => [`EntropiaFlowClient_v${version}-x64.zip`, `EntropiaFlowClient_v${version}-arm64.zip`, `resources_v${version}.neu`];
+const names = version => [`EntropiaFlowClient_v${version}-x64.zip`, `EntropiaFlowClient_v${version}-arm64.zip`, `resources_v${version}.neu`, `EntropiaFlowClient_v${version}-mac-arm64.zip`];
 
 function fixture(version) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-manifest-'));

@@ -8,8 +8,8 @@ import type { StreamExportLayout, StreamSavedLayout, SharedFormulaModule } from 
 import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
-import { createInitialStreamState, applyBuiltinLayoutSpecifications, inheritBuiltinLayoutSpecifications, upgradeNavigationChooser } from '../../chrome-extension/src/stream/defaultLayouts';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_ERROR_CHOOSER_HTML, PREVIOUS_STANDARD_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { createInitialStreamState, applyBuiltinLayoutSpecifications, inheritBuiltinLayoutSpecifications, upgradeNavigationChooser, removeRetiredBuiltinLayouts } from '../../chrome-extension/src/stream/defaultLayouts';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_ERROR_CHOOSER_HTML, PRE_SIGN_IN_CHOOSER_HTML, PREVIOUS_STANDARD_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, PREVIOUS_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
@@ -306,6 +306,7 @@ class StandaloneStreamStorage {
                 comparisonLayout.dependencies = [...new Set([...(comparisonLayout.dependencies ?? []), 'layoutVersions'])];
                 changed = true;
             }
+            if (removeRetiredBuiltinLayouts(existing)) changed = true;
             const chooser = existing.layouts?.['entropiaflow.chooser'];
             if (upgradeNavigationChooser(chooser)) changed = true;
             const previousChooserFormula = PREVIOUS_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
@@ -313,7 +314,7 @@ class StandaloneStreamStorage {
             const oldChooserCss = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }';
             const oldChooser = chooser?.htmlTemplate === LEGACY_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss;
             const previousChooser = chooser?.htmlTemplate === PREVIOUS_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss + PREVIOUS_CHOOSER_CARD_CSS;
-            const unsizedChooser = (chooser?.htmlTemplate === STANDARD_CHOOSER_HTML || chooser?.htmlTemplate === PRIOR_STANDARD_CHOOSER_HTML || chooser?.htmlTemplate === PREVIOUS_ERROR_CHOOSER_HTML) && chooser.cssTemplate === oldChooserCss + STANDARD_CHOOSER_CARD_CSS;
+            const unsizedChooser = (chooser?.htmlTemplate === STANDARD_CHOOSER_HTML || chooser?.htmlTemplate === PRIOR_STANDARD_CHOOSER_HTML || chooser?.htmlTemplate === PREVIOUS_ERROR_CHOOSER_HTML || chooser?.htmlTemplate === PRE_SIGN_IN_CHOOSER_HTML) && chooser.cssTemplate === oldChooserCss + STANDARD_CHOOSER_CARD_CSS;
             const previousCurrentChooser = chooser?.htmlTemplate === PRIOR_STANDARD_CHOOSER_HTML && chooser.cssTemplate === defaults.layouts['entropiaflow.chooser'].cssTemplate;
             if (chooser && (oldChooser || previousChooser || unsizedChooser || previousCurrentChooser) && chooser.formulaJavaScript === STANDARD_CHOOSER_FORMULA) {
                 chooser.htmlTemplate = defaults.layouts['entropiaflow.chooser'].htmlTemplate;
@@ -362,7 +363,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = undefined;
                 }
             }
-            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
+            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.history', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

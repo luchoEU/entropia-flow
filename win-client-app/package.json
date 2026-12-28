@@ -8,6 +8,7 @@
     "build-relay": "node script/build-relays.js",
     "build-login": "node script/build-login.js",
     "mac-dev": "node script/mac-dev.js",
+    "mac-release": "node script/mac-release.js",
     "build": "webpack",
     "test": "bun test",
     "build-all": "node script/neutralino-deps.js && npm run build-stream && npm run build-relay && npm run build-login && npm run build && neu build --release",

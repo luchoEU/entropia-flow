@@ -35,9 +35,15 @@ for (var k = 0; k < sourceTrash.length; k++) if (!query || String(sourceTrash[k]
 return { chooserData:{ rows:rows, roles:roles, trash:trash, canManage:!!nav.canManage, search:typeof chooserSearch === 'string' ? chooserSearch : '', choosing:view !== 'manage' && view !== 'trash', managing:view === 'manage' && !!nav.canManage, trashing:view === 'trash' && !!nav.canManage } };
 `;
 
-export const STANDARD_CHOOSER_FORMULA = PREVIOUS_CHOOSER_FORMULA.replace(
+export const PRE_SIGN_IN_CHOOSER_FORMULA = PREVIOUS_CHOOSER_FORMULA.replace(
   "var trash = [];",
   "roles.sort(function(a,b) { var name = function(item) { return roleLabels[item.id] ? roleLabels[item.id].slice(roleLabels[item.id].indexOf(\" \") + 1) : item.label; }; return name(a).localeCompare(name(b), undefined, { sensitivity: \"base\" }); });\nvar trash = [];"
+);
+
+// The account source exists only in the standalone client; availability matches the tray.
+export const STANDARD_CHOOSER_FORMULA = PRE_SIGN_IN_CHOOSER_FORMULA.replace(
+  "return { chooserData:{ ",
+  "var account = typeof accountStatusSource === 'object' && accountStatusSource ? accountStatusSource : null;\nvar canSignIn = !!account && account.status !== 'sign-out-failed' && (account.status === 'sign-in-required' || account.status === 'signed-out' || (!account.avatar && ['connected','refreshing','waiting','paused','signing-in'].indexOf(account.status) < 0));\nreturn { chooserData:{ canSignIn:canSignIn, "
 );
 
 export const LEGACY_STANDARD_CHOOSER_HTML = `
@@ -63,7 +69,8 @@ export const PREVIOUS_STANDARD_CHOOSER_HTML = LEGACY_STANDARD_CHOOSER_HTML
 export const PRIOR_STANDARD_CHOOSER_HTML = PREVIOUS_STANDARD_CHOOSER_HTML.replace('data-action-unit="activeOverlayRole">{{label}}', 'data-action-unit="activeOverlayRole" aria-pressed="{{active}}">{{label}}');
 export const PREVIOUS_ERROR_CHOOSER_HTML = PRIOR_STANDARD_CHOOSER_HTML.replace('<section class="menu-container flow-panel flow-text chooser-cards">', '<section class="menu-container flow-panel flow-text chooser-cards">{{#__layoutError}}<div role="alert">{{__layoutError}}</div>{{/__layoutError}}');
 
-export const STANDARD_CHOOSER_HTML = PREVIOUS_ERROR_CHOOSER_HTML.replace('{{/__layoutError}}', '{{/__layoutError}}{{#streamActionError}}<div role="alert">{{streamActionError}}</div>{{/streamActionError}}');
+export const PRE_SIGN_IN_CHOOSER_HTML = PREVIOUS_ERROR_CHOOSER_HTML.replace('{{/__layoutError}}', '{{/__layoutError}}{{#streamActionError}}<div role="alert">{{streamActionError}}</div>{{/streamActionError}}');
+export const STANDARD_CHOOSER_HTML = PRE_SIGN_IN_CHOOSER_HTML.replace('Manage layouts</button>{{/chooserData.canManage}}', 'Manage layouts</button>{{/chooserData.canManage}}{{#chooserData.canSignIn}}<button class="flow-button" data-stream-action="account-sign-in" data-action-name="sign-in">Sign In</button>{{/chooserData.canSignIn}}');
 
 export const PREVIOUS_CHOOSER_CARD_CSS = `
 .chooser-cards { position: relative; }

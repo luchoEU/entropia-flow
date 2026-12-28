@@ -5,8 +5,10 @@ import { notifyOverlayResultWake } from './overlayInstanceBridge';
 import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
+import { edgeCursor, edgesAt, WindowsResizeGesture } from "./windowsResizeGesture";
+import { SkillScannerChannel } from "./skillScannerChannel";
 import { editorOpenResultKey } from './editorOpen';
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables, overlayResizeKind } from "./render";
 import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot, serializeOverlayVariables } from './overlayScreenshot';
 import { DirectOverlaySaveReceiver, respondToOverlaySave, respondToRoleReuse, scheduleIdentificationFallback } from './overlayLifecycle';
 import { AdaptiveStoragePoll, InitializationWakeBurst, WindowInitializationPoll, WindowMessagePoll } from './directOverlayCommands';
@@ -118,6 +120,20 @@ Neutralino.events.on('ready', () => {
         if (storageFallback.due(performance.now(), !!directChannel.visibilityId)) { void saveRequestPoll.periodic(); void roleClosePoll.periodic(); void roleReusePoll.periodic(); }
     }, 250));
 });
+if (NL_OS === 'Windows') {
+    const gesture = new WindowsResizeGesture(() => new SkillScannerChannel(),
+        active => window.dispatchEvent(new CustomEvent('flow-native-resize', { detail: active })), Number(NL_PID));
+    const edges = (event: PointerEvent) => overlayResizeKind() === 'none' || (event.target as Element | null)?.closest?.('.entropia-flow-client-control') ? '' : edgesAt(event.clientX, event.clientY, window.innerWidth, window.innerHeight);
+    // Capture first, so an edge press neither moves the window nor reaches the layout.
+    window.addEventListener('pointerdown', event => {
+        const pressed = event.button === 0 ? edges(event) : '';
+        if (!pressed) return;
+        event.preventDefault();
+        event.stopPropagation();
+        gesture.start(pressed, overlayResizeKind() === 'locked');
+    }, true);
+    window.addEventListener('pointermove', event => { document.documentElement.style.cursor = edgeCursor(edges(event)); }, true);
+}
 Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); });
 
 window.addEventListener('beforeunload', () => {
