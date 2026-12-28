@@ -172,49 +172,28 @@ it('keeps scanning unavailable without a platform backend', () => {
     expect([...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Start scan').disabled).toBe(true);
 });
 
-it('automatically scans only after successful unattended detection', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-    const document = new JSDOM('<div id="root"></div>').window.document;
-    const steps: string[] = [];
-    const ui = new SkillScannerUi(() => { steps.push('save'); }, true);
-    ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { steps.push('detect'); return { image: '', width: 1, height: 1, regions: [] }; }, scan: async () => { steps.push('scan'); } });
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    ui.mount(document.getElementById('root'));
-    await new Promise(resolve => setTimeout(resolve, 0));
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect(steps).toEqual(['detect', 'scan', 'save']);
-    ui.dispose();
-});
-
-it('does not scan when unattended detection fails', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-    const document = new JSDOM('<div id="root"></div>').window.document;
-    let scanned = false;
-    const ui = new SkillScannerUi(() => {}, true);
-    ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { throw new Error('failed'); }, scan: async () => { scanned = true; } });
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    ui.mount(document.getElementById('root'));
-    await new Promise(resolve => setTimeout(resolve, 0));
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect(scanned).toBe(false);
-    expect(document.querySelector('[role=status]').textContent).toContain('detection failed');
-    ui.dispose();
-});
-
+for (const layoutWorkflow of [false, true]) {
+    it(`waits for a click before detecting ${layoutWorkflow ? 'with' : 'without'} the layout workflow`, async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const document = new JSDOM('<div id="root"></div>').window.document;
+        const steps: string[] = [];
+        const ui = new SkillScannerUi(() => {});
+        ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { steps.push('detect'); return { image: '', width: 1, height: 1, regions: [] }; }, usesLayoutWorkflow: () => layoutWorkflow, scan: async () => { steps.push('scan'); } });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ui.mount(document.getElementById('root'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(steps).toEqual([]);
+        ui.dispose();
+    });
+}
 it('shows controls directly and automatically exports completed scan results', async () => {
     // ============================================================================
     // ARRANGE
@@ -630,20 +609,6 @@ it('starts the layout-controlled workflow and saves its results', async () => {
     expect(scanned).toBe(1);
     expect(saved).toContain('"Aim","12","3"');
     expect(document.querySelector('[role=status]').textContent).toContain('saved.csv');
-});
-
-it('starts the layout-controlled workflow without a click in unattended mode', async () => {
-    // ARRANGE
-    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-    const document = new JSDOM('<div id="root"></div>').window.document;
-    let scans = 0;
-    const ui = new SkillScannerUi(() => {}, true);
-    ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { throw new Error('legacy detection'); }, usesLayoutWorkflow: () => true, scan: async () => { scans++; } });
-    // ACT
-    ui.mount(document.getElementById('root'));
-    await new Promise(resolve => setTimeout(resolve, 0));
-    // ASSERT
-    expect(scans).toBe(1);
 });
 
 it('does not impose a one-minute scan limit', async () => {

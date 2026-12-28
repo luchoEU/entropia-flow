@@ -5,7 +5,6 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { preferOriginSelection, definitionRequestExpired, definitionWindowData, withDefinitionPreview, conversationWindowData } from './editorOpen';
 import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
-import { SKILL_SCANNER_LAYOUT_ID } from './menuLayout';
 import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay, wakeOverlayStorage, requestDirectOverlaySaves, currentDefinitionPreview } from "./socket";
 import { interpolate } from "./utils";
@@ -429,9 +428,7 @@ async function openLastGameWindows() {
         if (!group.some(row => row.overlayId && row.overlayId === window.overlayId)) group.push(window);
     }
     await Neutralino.storage.setData(roleGroupsKey, JSON.stringify(groups));
-    const isUnattendedWindows = typeof NL_OS !== 'undefined' && NL_OS === 'Windows';
-    const activeWindows = windows.filter(window => (window.role || 'all') === activeRole)
-        .map(window => isUnattendedWindows && window.layoutId === SKILL_SCANNER_LAYOUT_ID ? { ...window, minimized: false } : window);
+    const activeWindows = windows.filter(window => (window.role || 'all') === activeRole);
     await launchRestoredOverlays(activeWindows, window => openGameWindow(clientSettings, undefined, window));
     if (!activeWindows.length) await openGameWindow(clientSettings);
 

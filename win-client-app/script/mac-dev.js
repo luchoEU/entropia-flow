@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { publishExecutable } = require('./mac-executable');
+const { publishExecutable, publishMainApp } = require('./mac-executable');
 const { runtimePath, migrateRuntime, migrateAppStorage, macRuntimeConfig } = require('./mac-runtime');
 const { findMacTesseract, prepareMacTesseract } = require('./mac-tesseract');
 const os = require('node:os');
@@ -83,15 +83,13 @@ try {
     fs.writeFileSync(path.join(output, 'neutralino.config.json'), JSON.stringify(config, null, 2) + '\n');
     const architecture = process.arch === 'arm64' ? 'arm64' : 'x64';
     const binaryName = `neutralino-mac_${architecture}`;
-    const bundle = path.join(output, 'Entropia Flow Dev.app', 'Contents');
-    const executableDir = path.join(bundle, 'MacOS');
-    fs.mkdirSync(executableDir, { recursive: true });
-    const executable = path.join(executableDir, binaryName);
-    publishExecutable(path.join(client, 'bin', binaryName), executable);
-    fs.writeFileSync(path.join(bundle, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev</string><key>CFBundleName</key><string>Entropia Flow Dev</string><key>CFBundleExecutable</key><string>${binaryName}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>\n`);
-    const binary = path.join(output, 'bin', binaryName);
-    fs.rmSync(binary, { force: true });
-    fs.symlinkSync(path.relative(path.dirname(binary), executable), binary);
+    publishMainApp({
+        source: path.join(client, 'bin', binaryName),
+        app: path.join(output, 'Entropia Flow Dev.app'),
+        name: binaryName,
+        plist: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev</string><key>CFBundleName</key><string>Entropia Flow Dev</string><key>CFBundleExecutable</key><string>${binaryName}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>\n`,
+        binary: path.join(output, 'bin', binaryName),
+    });
     console.log(`Mac development build completed in ${((Date.now() - started) / 1000).toFixed(1)} seconds.`);
     if (!process.argv.includes('--build-only')) {
         run('open', ['-g', '-n', '-a', path.join(output, 'Entropia Flow Dev.app'), '--env', `DYLD_INSERT_LIBRARIES=${path.join(output, 'bin', 'mac-menu.dylib')}`, '--args', '--load-dir-res', `--path=${output}`], output);

@@ -1,6 +1,6 @@
 {
   "name": "entropia-flow-client",
-  "version": "0.2.0-dev.296",
+  "version": "0.2.0",
   "description": "Entropia Flow Client",
   "main": "index.js",
   "scripts": {
@@ -12,6 +12,7 @@
     "test": "bun test",
     "build-all": "node script/neutralino-deps.js && npm run build-stream && npm run build-relay && npm run build-login && npm run build && neu build --release",
     "zip": "node script/zip.js",
+    "release-manifest": "node script/release-manifest.js",
     "serve-update": "node script/serve-update.js",
     "prepare-tesseract": "node script/prepare-tesseract.js",
     "prepare-rapidocr-worker": "node script/prepare-rapidocr-worker.js",

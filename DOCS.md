@@ -286,8 +286,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-dev.js](win-client-app/script/mac-dev.js) | Local macOS development build and launch command |
 | [win-client-app/script/mac-tesseract.js](win-client-app/script/mac-tesseract.js) | Relocatable macOS Tesseract runtime packaging |
 | [win-client-app/script/mac-tesseract.test.js](win-client-app/script/mac-tesseract.test.js) | macOS OCR runtime packaging and relocation coverage |
-| [win-client-app/script/mac-executable.js](win-client-app/script/mac-executable.js) | Atomic macOS executable publication |
-| [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation and failure coverage |
+| [win-client-app/script/mac-executable.js](win-client-app/script/mac-executable.js) | Atomic macOS executable publication and main app bundle signing |
+| [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation, app signing and failure coverage |
 | [win-client-app/script/mac-runtime.js](win-client-app/script/mac-runtime.js) | Mac runtime location and non-destructive data migration |
 | [win-client-app/script/mac-runtime.test.js](win-client-app/script/mac-runtime.test.js) | Mac runtime migration and conflict coverage |
 | [win-client-app/script/mac-window-supervisor.m](win-client-app/script/mac-window-supervisor.m) | Native macOS window launch and lifetime supervision |
@@ -315,6 +315,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [win-client-app/types/neutralino-legacy.d.ts](win-client-app/types/neutralino-legacy.d.ts) | Neutralino global API declarations used by the client TypeScript build |
 | [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |
+| [spec/client-releases.md](spec/client-releases.md) | Public Windows client downloads on GitHub releases and the release update manifest |
 | [win-client-app/script/build-server.js](win-client-app/script/build-server.js) | Identified remote build queue and shared-folder protocol |
 | [win-client-app/script/build-server-core.js](win-client-app/script/build-server-core.js) | Build lifecycle and cancellation coordination |
 | [win-client-app/script/build-server.test.js](win-client-app/script/build-server.test.js) | Build cancellation and process isolation tests |
@@ -325,6 +326,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/build-worker.js](win-client-app/script/build-worker.js) | Isolated Windows package worker |
 | [win-client-app/script/build-relays.js](win-client-app/script/build-relays.js) | Explicit x64 and ARM64 relay builds |
 | [win-client-app/script/build-worker.test.js](win-client-app/script/build-worker.test.js) | Snapshot worker isolation test |
+| [win-client-app/script/release-manifest.js](win-client-app/script/release-manifest.js) | Public update manifest for published GitHub releases |
+| [win-client-app/script/release-manifest.test.js](win-client-app/script/release-manifest.test.js) | Release manifest validation coverage |
 | [win-client-app/script/snapshot.js](win-client-app/script/snapshot.js) | Isolated build source snapshot creation |
 | [win-client-app/script/neutralino-deps.js](win-client-app/script/neutralino-deps.js) | Verify and record pinned Neutralino files |
 | [win-client-app/neutralino-deps.json](win-client-app/neutralino-deps.json) | Neutralino versions and file hashes |

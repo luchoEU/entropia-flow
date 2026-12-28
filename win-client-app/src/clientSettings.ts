@@ -84,7 +84,7 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
 function normalizeManifestUrl(url?: string | null): string {
     const trimmedUrl = url?.trim().replace(/\/+$/, '');
     if (!trimmedUrl) return UPDATE_MANIFEST_DEV_URL;
-    return /\/update-manifest\.json$/i.test(trimmedUrl)
+    return /-manifest\.json$/i.test(trimmedUrl)
         ? trimmedUrl
         : `${trimmedUrl}/update-manifest.json`;
 }
@@ -92,6 +92,13 @@ function normalizeManifestUrl(url?: string | null): string {
 function resolveManifestUrl(settings: ClientSettings, isDevMode: boolean, override?: string): string {
     const configured = settings.devManifestUrl?.trim() || override?.trim();
     return configured ? normalizeManifestUrl(configured) : isDevMode ? UPDATE_MANIFEST_DEV_URL : UPDATE_MANIFEST_URL;
+}
+
+/** The address to save from Settings; empty and default addresses are not overrides. */
+function manifestOverride(input: string, isDevMode: boolean): string | undefined {
+    if (!input.trim()) return undefined;
+    const url = normalizeManifestUrl(input);
+    return url === resolveManifestUrl({ autoUpdateEnabled: true }, isDevMode) ? undefined : url;
 }
 
 async function readClientSettings(): Promise<ClientSettings> {
@@ -135,6 +142,7 @@ export {
     normalizeClientSettings,
     normalizeManifestUrl,
     resolveManifestUrl,
+    manifestOverride,
     readClientSettings,
     readDefinitionSelectionFromStorage,
     saveClientSettings,

@@ -1,5 +1,5 @@
 # Skill Scanner Specification
-**Status:** Final behavior contract for skill scanning in the Windows and Mac clients. | **Version:** 11.17.0 | **Last modified:** 2026-11-18
+**Status:** Final behavior contract for skill scanning in the Windows and Mac clients. | **Version:** 12.0.0 | **Last modified:** 2026-12-25
 
 ## Layouts
 
@@ -210,7 +210,7 @@
 - A displayed extraction value is valid only when its first digit is greater than zero. Detect leftmost controls even when an unlit leading digit is too faint to form a color component, using its aligned up and down arrows and a verified neighboring digit. If the leading digit remains zero after clicking, re-detect the controls and retry the leftmost arrow; stop with a clear error if it cannot be advanced.
 - Do not accept zero as a valid first digit. If the value cannot be read consistently with the detected controls, retain its image and candidates for review rather than reporting an unverified maximum.
 - Show the current scan step, page, progress, status, and elapsed time. After hiding and restoring overlays, show the active scan step while its work continues. Distinguish page and scrollbar checks, each visible row's name and points, skill verification, selection, panel opening and waiting, increments, maximum reads and fallback, scrolling, and page changes. Include row or skill and counts where applicable. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
-- During unattended Windows testing, run detection and scanning automatically in the restored Skill Scanner without opening another window.
+- Start detection and scanning only when the user clicks. Opening or restoring Skill Scanner starts neither and keeps its saved minimized state.
 
 ## Diagnostics
 

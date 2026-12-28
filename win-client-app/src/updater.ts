@@ -1,6 +1,7 @@
-import { recordPopupError, showPopupError } from './popupDiagnostics';
+import { showPopupError } from './popupDiagnostics';
 import { installResourceUpdate } from './resourceUpdater';
 import { bounded, prepareBinaryUpdate } from './binaryUpdate';
+import { developmentClient } from './buildMode';
 import { clientVersion, clientBinaryVersion, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
 import { ClientSettings, resolveManifestUrl, readClientSettings, saveClientSettings, withInspectorEnabled } from './clientSettings';
 import { Socket } from './socket';
@@ -60,37 +61,19 @@ type UpdateStatus =
     | { type: 'binary'; manifest: UpdateManifest }
     | { type: 'error'; message: string };
 
-// Dev mode: when running via `neu run` (NL_PORT is set), use local server
-const isDevMode = typeof NL_PORT !== 'undefined' && NL_PORT !== 0;
-
-// Temporary unattended Windows scanner testing; restore prompts afterward.
-export async function confirmUpdateForTesting(platform: string, prompt: () => Promise<string>): Promise<string> {
-    return platform === 'Windows' ? 'YES' : prompt();
-}
-
-function unattendedWindowsUpdate(): boolean {
-    return typeof NL_OS !== 'undefined' && NL_OS === 'Windows';
-}
-
-export async function reportUpdateFailureForTesting(platform: string, log: () => Promise<unknown>, show: () => Promise<unknown>): Promise<void> {
-    if (platform === 'Windows') await log(); else await show();
-}
-
 async function reportUpdateFailure(message: string): Promise<void> {
-    await reportUpdateFailureForTesting(unattendedWindowsUpdate() ? 'Windows' : '',
-        () => bounded(recordPopupError('Update Failed', message, 'updater'), 1000, 'Could not record update failure'),
-        () => showPopupError('Update Failed', message, 'updater', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon));
+    await showPopupError('Update Failed', message, 'updater', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
 }
 
 let _devManifestUrlOverride: string | undefined;
 
 async function getManifestUrl(): Promise<string> {
     const settings = await readClientSettings();
-    return resolveManifestUrl(settings, isDevMode, _devManifestUrlOverride);
+    return resolveManifestUrl(settings, developmentClient, _devManifestUrlOverride);
 }
 
 function getCheckInterval(): number {
-    return isDevMode ? UPDATE_CHECK_INTERVAL_DEV : UPDATE_CHECK_INTERVAL;
+    return developmentClient ? UPDATE_CHECK_INTERVAL_DEV : UPDATE_CHECK_INTERVAL;
 }
 
 async function checkForUpdates(): Promise<UpdateStatus> {
@@ -307,7 +290,7 @@ async function checkAndNotify(): Promise<void> {
     switch (status.type) {
         case 'resources': {
             const settings = await readClientSettings();
-            if (!unattendedWindowsUpdate() && isDismissedAndInCooldown(settings, status.manifest.version)) return;
+            if (isDismissedAndInCooldown(settings, status.manifest.version)) return;
 
             const lockOwner = await tryAcquireUpdateDialogLock();
             if (!lockOwner) return;
@@ -320,11 +303,11 @@ async function checkAndNotify(): Promise<void> {
                 if (dismissCount >= 3) {
                     message += '\n\n(You can disable auto-update checks in Settings.)';
                 }
-                const result = await confirmUpdateForTesting(unattendedWindowsUpdate() ? 'Windows' : '', () => Neutralino.os.showMessageBox(
+                const result = await Neutralino.os.showMessageBox(
                     'Update Available', message,
                     'YES_NO' as Neutralino.os.MessageBoxChoice,
                     'QUESTION' as Neutralino.os.Icon
-                ));
+                );
                 if (result === 'YES') {
                     await releaseUpdateDialogLock(lockOwner);
                     _updateInProgress = true;
@@ -347,7 +330,7 @@ async function checkAndNotify(): Promise<void> {
         }
         case 'binary': {
             const settings = await readClientSettings();
-            if (!unattendedWindowsUpdate() && isDismissedAndInCooldown(settings, status.manifest.version)) return;
+            if (isDismissedAndInCooldown(settings, status.manifest.version)) return;
 
             const lockOwner = await tryAcquireUpdateDialogLock();
             if (!lockOwner) return;
@@ -360,11 +343,11 @@ async function checkAndNotify(): Promise<void> {
                 if (dismissCount >= 3) {
                     message += '\n\n(You can disable auto-update checks in Settings.)';
                 }
-                const result = await confirmUpdateForTesting(unattendedWindowsUpdate() ? 'Windows' : '', () => Neutralino.os.showMessageBox(
+                const result = await Neutralino.os.showMessageBox(
                     'Update Available', message,
                     'YES_NO' as Neutralino.os.MessageBoxChoice,
                     'QUESTION' as Neutralino.os.Icon
-                ));
+                );
                 if (result === 'YES') {
                     await releaseUpdateDialogLock(lockOwner);
                     _updateInProgress = true;
@@ -421,6 +404,7 @@ const Updater = {
         _devManifestUrlOverride = url || undefined;
     },
     checkForUpdates,
+    checkAndNotify,
     installResourcesUpdate,
     downloadAndInstallBinaryUpdate,
     startPeriodicChecks,

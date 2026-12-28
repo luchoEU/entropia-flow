@@ -37,7 +37,11 @@ The `update-manifest.json` file controls what version clients see as available. 
 To test auto-update locally, use a two-step workflow:
 
 1. **Install the "old" build** — deploy the current zip to the Windows VM and run it
-2. **Bump version + rebuild + update manifest** — bump the version in `package.json`, `neutralino.config.json`, `src/const.ts` (and changelog), rebuild via `build-trigger.sh`, then update `update-manifest.json` to the new version. The `resources.neu` in `dist/` is already served by the dev server at `resourcesURL`, so the running "old" client will detect and auto-update to the new version within the dev check interval (30s).
+2. **Bump version + rebuild + update manifest** — bump the version in `package.json`, `neutralino.config.json`, `src/const.ts` (and changelog), rebuild via `build-trigger.sh`, then update `update-manifest.json` to the new version. The `resources.neu` in `dist/` is already served by the dev server at `resourcesURL`, so the running "old" client offers the update. The build server makes release clients: set the client's Manifest URL to the local server in Settings, then restart it to check right away (otherwise every 15 minutes).
+
+## Public releases
+
+`update-manifest.json` is for local testing only. Released clients read `release-manifest.json`; follow [client releases](../spec/client-releases.md).
 
 ## "auto" Command
 
