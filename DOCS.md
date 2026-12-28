@@ -286,8 +286,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-dev.js](win-client-app/script/mac-dev.js) | Local macOS development build and launch command |
 | [win-client-app/script/mac-tesseract.js](win-client-app/script/mac-tesseract.js) | Relocatable macOS Tesseract runtime packaging |
 | [win-client-app/script/mac-tesseract.test.js](win-client-app/script/mac-tesseract.test.js) | macOS OCR runtime packaging and relocation coverage |
-| [win-client-app/script/mac-executable.js](win-client-app/script/mac-executable.js) | Atomic macOS executable publication |
-| [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation and failure coverage |
+| [win-client-app/script/mac-executable.js](win-client-app/script/mac-executable.js) | Atomic macOS executable publication and main app bundle signing |
+| [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation, app signing and failure coverage |
 | [win-client-app/script/mac-runtime.js](win-client-app/script/mac-runtime.js) | Mac runtime location and non-destructive data migration |
 | [win-client-app/script/mac-runtime.test.js](win-client-app/script/mac-runtime.test.js) | Mac runtime migration and conflict coverage |
 | [win-client-app/script/mac-window-supervisor.m](win-client-app/script/mac-window-supervisor.m) | Native macOS window launch and lifetime supervision |

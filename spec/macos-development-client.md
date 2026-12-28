@@ -30,6 +30,13 @@ The client is a local development build for the current Mac. Public distribution
 - If legacy `.mac-dev` storage or relay state exists, migrate it once without deleting the original or overwriting destination data. Prevent migration while the legacy client is writing data; report conflicts or failures and leave the data recoverable. Later builds retain destination data and do not reimport legacy copies. Session data is excluded from logs and the Windows client.
 - Verify a migrated client can access its existing settings, layouts, conversation histories, and diagnostics; launch and capture separate editor and overlay windows; and restart using the new paths. Cover migration, conflict and permission failures, concurrent old clients, and repeated builds with automated tests.
 
+## Notifications
+
+- Sign the main app bundle as a whole, with its bundle identifier and `Info.plist` bound to the signature, so macOS accepts notification permission requests. An ad-hoc signature is sufficient and requires no developer certificate. Remove Neutralino runtime leftovers from the bundle before signing. A signing failure fails the build.
+- Editor and overlay app bundles remain able to launch: they use a copy of the executable that does not carry the main bundle's signature.
+- The first notification shows the macOS permission prompt; later notifications and **Test notification** are delivered once permission is allowed. Permission survives rebuilds.
+- Cover bundle signing and the unsigned executable copy with automated tests, and verify delivery on macOS.
+
 ## Acceptance and validation
 
 - Link native shutdown test harnesses with the frameworks required by the client, including UserNotifications.
