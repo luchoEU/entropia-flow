@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from "bun:test";
 import {
     normalizeManifestUrl,
     resolveManifestUrl,
+    manifestOverride,
     normalizeClientSettings,
     readClientSettings,
     readDefinitionSelectionFromStorage,
@@ -169,6 +170,27 @@ describe('client settings', () => {
         // ============================================================================
         expect(saved).toBe('http://10.211.55.2:9147/update-manifest.json');
         expect(production).toContain('raw.githubusercontent.com');
+    });
+
+    it('keeps a release manifest address and does not save the default as an override', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const release = resolveManifestUrl({ autoUpdateEnabled: true }, false);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const normalized = normalizeManifestUrl(release);
+        const untouched = manifestOverride(release, false);
+        const cleared = manifestOverride('  ', false);
+        const custom = manifestOverride('http://10.211.55.2:9147', false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(normalized).toBe(release);
+        expect(untouched).toBeUndefined();
+        expect(cleared).toBeUndefined();
+        expect(custom).toBe('http://10.211.55.2:9147/update-manifest.json');
     });
 
     it('defaults existing settings to extension mode and preserves standalone mode', () => {

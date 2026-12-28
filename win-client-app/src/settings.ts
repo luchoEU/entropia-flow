@@ -9,7 +9,8 @@ import { STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
 import { copyTextToClipboard } from "./utils";
-import { formatSelectedLogPath, GameDataDirectoryDisplay, normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
+import { formatSelectedLogPath, GameDataDirectoryDisplay, manifestOverride, resolveManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
+import { developmentClient } from './buildMode';
 import { SkillScannerChannel } from './skillScannerChannel';
 
 const chooserLayout = document.getElementById('chooserLayout') as HTMLSelectElement;
@@ -319,7 +320,7 @@ document.getElementById('getModelApiKey')?.addEventListener('click', async () =>
 });
 
 function updateUrlDisplay(url: string) {
-    devManifestUrlText.textContent = normalizeManifestUrl(url);
+    devManifestUrlText.textContent = url;
 }
 
 async function loadClientSettings() {
@@ -344,14 +345,15 @@ async function loadClientSettings() {
         if (devToolsCheckbox) {
             devToolsCheckbox.checked = settings.devToolsEnabled === true;
         }
-        const url = normalizeManifestUrl(settings.devManifestUrl);
+        const url = resolveManifestUrl(settings, developmentClient);
         devManifestUrlInput.value = url;
         updateUrlDisplay(url);
     } catch {
         // No settings yet — default to enabled and use the development manifest.
         if (autoUpdateCheckbox) autoUpdateCheckbox.checked = true;
-        devManifestUrlInput.value = normalizeManifestUrl();
-        updateUrlDisplay(normalizeManifestUrl());
+        const url = resolveManifestUrl({ autoUpdateEnabled: true }, developmentClient);
+        devManifestUrlInput.value = url;
+        updateUrlDisplay(url);
     }
 }
 loadClientSettings();
@@ -395,18 +397,20 @@ devManifestUrlDisplay?.addEventListener('click', () => {
 });
 
 async function saveDevManifestUrl() {
-    const url = normalizeManifestUrl(devManifestUrlInput.value);
+    const override = manifestOverride(devManifestUrlInput.value, developmentClient);
+    const url = resolveManifestUrl({ autoUpdateEnabled: true, devManifestUrl: override }, developmentClient);
+    devManifestUrlInput.value = url;
     devManifestUrlInput.style.display = 'none';
     devManifestUrlDisplay.style.display = '';
     updateUrlDisplay(url);
     try {
         const settings = await readClientSettings();
-        settings.devManifestUrl = url;
+        settings.devManifestUrl = override;
         await saveClientSettings(settings);
     } catch (err) {
         console.warn('Failed to save dev manifest URL', err);
     }
-    sendMessageToMain('set-dev-manifest-url', { url });
+    sendMessageToMain('set-dev-manifest-url', { url: override ?? '' });
 }
 
 devManifestUrlInput?.addEventListener('change', saveDevManifestUrl);

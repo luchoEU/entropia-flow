@@ -71,31 +71,57 @@ describe('resource update installation', () => {
         await expect(binaryUpdateUrl(manifest)).rejects.toThrow('Unsupported Windows architecture');
     });
 
-    it('installs Windows updates without a prompt during unattended testing', async () => {
-        // ARRANGE
-        const { confirmUpdateForTesting } = await import('./updater');
-        let prompts = 0;
-        const prompt = async () => { prompts++; return 'NO'; };
-        // ACT
-        const windows = await confirmUpdateForTesting('Windows', prompt);
-        const mac = await confirmUpdateForTesting('Darwin', prompt);
-        // ASSERT
-        expect(windows).toBe('YES');
-        expect(mac).toBe('NO');
-        expect(prompts).toBe(1);
-    });
+    for (const [kind, binaryVersion] of [['resource', clientBinaryVersion], ['full', 'other']]) {
+        it(`asks before a ${kind} update on Windows and remembers a refusal`, async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const stored: Record<string, string> = {};
+            let prompts = 0;
+            (globalThis as any).NL_OS = 'Windows';
+            (globalThis as any).Neutralino = {
+                storage: { getData: async (key: string) => stored[key] ?? '{}', setData: async (key: string, value: string) => { stored[key] = value; } },
+                updater: { checkForUpdates: async () => ({ applicationId: 'test', version: 'new', resourcesURL: '', binaryVersion, binaryURL: '' }) },
+                os: { showMessageBox: async () => { prompts++; return 'NO'; } },
+            };
+            const { Updater } = await import('./updater');
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            try {
+                await Updater.checkAndNotify();
+                await Updater.checkAndNotify();
+            } finally { delete (globalThis as any).NL_OS; }
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(prompts).toBe(1);
+            expect(stored.clientSettings).toContain('"version":"new"');
+        });
+    }
 
-    it('records unattended update failures without blocking retries on a dialog', async () => {
+    it('treats a packaged client with a native server port as a release client', async () => {
+        // ============================================================================
         // ARRANGE
-        const { reportUpdateFailureForTesting } = await import('./updater');
-        const calls: string[] = [];
-        const log = async () => { calls.push('log'); };
-        const show = async () => { calls.push('show'); };
+        // ============================================================================
+        const script = `
+            globalThis.NL_PORT = 51234;
+            let url = '';
+            globalThis.Neutralino = { storage: { getData: async () => '{}' }, updater: { checkForUpdates: async value => { url = value; throw new Error('offline'); } } };
+            console.warn = console.error = () => {};
+            const { Updater } = await import('./src/updater');
+            await Updater.checkForUpdates();
+            process.stdout.write(url);
+            process.exit(0);
+        `;
+        // ============================================================================
         // ACT
-        await reportUpdateFailureForTesting('Windows', log, show);
-        await reportUpdateFailureForTesting('Darwin', log, show);
+        // ============================================================================
+        const run = Bun.spawnSync([process.execPath, '-e', script], { cwd: `${import.meta.dir}/..` });
+        // ============================================================================
         // ASSERT
-        expect(calls).toEqual(['log', 'show']);
+        // ============================================================================
+        expect(run.stdout.toString()).toBe('https://raw.githubusercontent.com/luchoEU/entropia-flow/main/win-client-app/release-manifest.json');
     });
 
     afterEach(() => {
@@ -103,7 +129,7 @@ describe('resource update installation', () => {
         (globalThis as any).NL_PATH = originalPath;
     });
 
-    it('checks for updates every 30 seconds in the packaged client', async () => {
+    it('checks for updates every 15 minutes in the release client', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -121,7 +147,7 @@ describe('resource update installation', () => {
             // ========================================================================
             // ASSERT
             // ========================================================================
-            expect(interval).toBe(30_000);
+            expect(interval).toBe(15 * 60_000);
         } finally {
             Updater.stopPeriodicChecks();
             globalThis.setInterval = originalSetInterval;

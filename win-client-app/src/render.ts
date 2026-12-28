@@ -469,8 +469,7 @@ let _scannerTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let _scannerAdjust = { x: 0, y: 0 };
 let _scannerCalibrated = false;
 let _lastOcrText = '';
-// Temporary unattended Windows scanner testing; restore manual start afterward.
-const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefined' && NL_OS === 'Windows');
+const _skillScannerUi = new SkillScannerUi();
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView(undefined, undefined, () => dispatchOnClick('flowSetLast'));
