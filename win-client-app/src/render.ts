@@ -22,6 +22,7 @@ import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserCon
 import { initialReflowViewport, type ViewportSize } from './windowSizePreference';
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_WINDOW } from "./const";
+import { SPARE_RELEASE_TITLE } from "./spareWindow";
 import { WindowData } from "./windows";
 import { UNAVAILABLE_LAYOUT_ID, WAITING_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, LayoutTargetTracker, resolveAvailableLayout, resolveChooserLayout, isChooserDefinition, isRoleIndependentBuiltin, replaceRemoteLayouts, nextLayoutCycle } from "./menuLayout";
 import { Mouse } from "./mouse";
@@ -831,6 +832,8 @@ function render(s: RenderRequest): Promise<void> {
 async function renderNow(s: RenderRequest) {
     definitionFirstContentTiming.mark(s.layoutId, 'render-start', Date.now());
     if (_disableRender) return; // for debugging
+    // A hidden window cannot be sized, so a spare draws only once it is shown.
+    if (_spare) return;
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
     if (s.layoutId !== MINING_RESOURCES_ID || s.minimized) _miningResourcesView.dispose();
     if (s.layoutId !== ANGLER_LAYOUT_ID || s.minimized) { _anglerView.dispose(); _anglerRadarView.dispose(); }
@@ -1168,6 +1171,7 @@ function streamChanged(payload: any, source?: 'direct' | 'storage') {
 let _storeIntervalId: number = 0;
 let _resizeSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let _storeReady = false;
+let _spare = typeof window !== 'undefined' && new URLSearchParams(window.location?.search ?? '').get('spare') === '1';
 let _closing = false;
 let _openingLayout = false;
 async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
@@ -1235,11 +1239,30 @@ const overlayWrites = new OverlayWrites(persistWindowData,
     () => Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), null!),
     () => Neutralino.storage.setData(overlayClosedKey(String(NL_PID)), '1'));
 async function storeWindowData() {
+    // A spare is not an open overlay, so it has no window record until it is used.
+    if (_spare) return;
     if (_storeIntervalId) window.clearInterval(_storeIntervalId);
     await overlayWrites.save();
     _storeReady = true;
     _storeIntervalId = window.setInterval(() => { void overlayWrites.save(); }, 40000);
 }
+/** Turn the hidden spare into an ordinary new window. */
+async function showSpareOverlay(shown: () => Promise<void>): Promise<void> {
+    _spare = false;
+    await Neutralino.window.center();
+    // The Mac window library releases the hidden application on this title.
+    await Neutralino.window.setTitle(SPARE_RELEASE_TITLE);
+    await Neutralino.window.setTitle('Entropia Flow Client');
+    await Neutralino.window.show();
+    await Neutralino.window.focus();
+    // Acknowledge as soon as the window is visible; drawing and saving follow.
+    await shown();
+    // Same order as a new window: ready to sync its role before the first draw.
+    await storeWindowData();
+    await completeEmptyOverlayInitialization();
+    await storeWindowData();
+}
+
 async function saveOverlayPosition(): Promise<void> {
     if (!_storeReady || _closing) throw new Error('Overlay is not ready to save its position.');
     await overlayWrites.save();
@@ -1284,9 +1307,9 @@ window.addEventListener('resize', () => {
     }, 300);
 });
 
-function completeEmptyOverlayInitialization(): void {
+function completeEmptyOverlayInitialization(): Promise<void> {
     layoutTargetTracker.release();
-    void render({ layoutId: _layoutId, minimized: _minimized });
+    return render({ layoutId: _layoutId, minimized: _minimized });
 }
 
 async function setInitData(initData: WindowData) {
@@ -1445,6 +1468,7 @@ export {
     closeOverlay,
     saveOverlayPosition,
     completeEmptyOverlayInitialization,
+    showSpareOverlay,
     standaloneAccountChanged,
     updateLiveStatus,
     currentCaptureIdentity,

@@ -17,7 +17,8 @@ function setOverlayDragging(dragging: boolean): void {
 }
 let _screenConstraint: { original: ViewportSize; applied: ViewportSize } | undefined;
 function screensChanged(screens: OneScreen[]) {
-    _screens = screens;
+    // The stored value is null or an empty object until screen information arrives.
+    _screens = Array.isArray(screens) ? screens : [];
     // Screen dimensions can change without moving the pointer. Re-apply the
     // bounds immediately so existing overlay windows follow the new work area.
     keepWindowOnScreen(false);

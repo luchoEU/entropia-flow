@@ -20,7 +20,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WINDOW, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openNewWindow, stopSpareWindow, openLayoutDiffWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -1099,7 +1099,7 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                         if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) await Neutralino.storage.setData(editorOpenResultKey(message.payload.requestId), JSON.stringify({ ok: true }));
                         break;
                     case "menu":
-                        void openNewOverlay('menu', () => openGameWindow());
+                        void openNewOverlay('menu', () => openNewWindow());
                         break;
                     case 'identify':
                         void identifyWindow(message.payload.pid, typeof message.payload.launchId === 'string' ? message.payload.launchId : undefined).catch(error => console.error('Could not initialize overlay', error));
@@ -1368,6 +1368,7 @@ const Socket = {
         const exitStage = (stage: string) => { void Neutralino.debug.log(`Main shutdown stage: ${stage}`).catch(() => {}); };
         exitStage('started');
         standaloneRuntimeGate.fail();
+        await stopSpareWindow();
         await snapshotOverlayWindows();
         exitStage('overlay-snapshot-complete');
         stopLayoutTiming();

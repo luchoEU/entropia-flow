@@ -10,6 +10,37 @@ describe('window position screen bounds', () => {
         (globalThis as any).NL_OS = originalOS;
     });
 
+    it('still resizes a Mac overlay when the stored screen list is empty data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize } = await import('./position');
+        const originalWindow = (globalThis as any).window;
+        const sizes: Array<{ width?: number; height?: number }> = [];
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).window = { innerWidth: 1160, innerHeight: 688 };
+        (globalThis as any).Neutralino = { window: {
+            getSize: async () => ({ width: 1160, height: 688 }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            setSize: async (size: { width: number; height: number }) => { sizes.push(size); (globalThis as any).window = { innerWidth: size.width, innerHeight: size.height }; },
+            move: async () => {},
+        } };
+        restoreUserContentSize(undefined);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            for (const stored of [null, {}]) screensChanged(stored as never);
+            screensChanged(null as never);
+            await setContentSize({ width: 450, height: 328 });
+            await new Promise(resolve => setTimeout(resolve, 150));
+        } finally { (globalThis as any).window = originalWindow; }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 450, height: 328 }]);
+    });
+
     it('allows a Mac overlay to cross a screen boundary during a drag', async () => {
         // ============================================================================
         // ARRANGE

@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Show a drag cursor over the areas that move an overlay.
+- Open **New Window** faster by keeping a hidden spare window when memory allows.
 
 ### Fixed
 - Keep the Windows sign-in window on top so overlays do not cover it.
+- Keep resizing Mac overlays when no screen information is available.
 
 # Version 0.2.0 - 2026-12-25
 

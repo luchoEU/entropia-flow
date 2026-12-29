@@ -31,6 +31,8 @@ Quick-reference index of all documentation files in the project.
 | [spec/mining-map-layout.md](spec/mining-map-layout.md) | Miner radar recognition and local Calypso map layout |
 | [win-client-app/src/newOverlay.ts](win-client-app/src/newOverlay.ts) | Opens a new overlay with the layout menu |
 | [win-client-app/src/newOverlay.test.ts](win-client-app/src/newOverlay.test.ts) | New overlay activation coverage |
+| [win-client-app/src/spareWindow.ts](win-client-app/src/spareWindow.ts) | Hidden spare overlay for New Window and its memory rule |
+| [win-client-app/src/spareWindow.test.ts](win-client-app/src/spareWindow.test.ts) | Spare window memory, fallback, and lifetime coverage |
 | [win-client-app/src/windowsResizeGesture.ts](win-client-app/src/windowsResizeGesture.ts) | Windows overlay edge detection and resize gesture |
 | [win-client-app/src/windowsResizeGesture.test.ts](win-client-app/src/windowsResizeGesture.test.ts) | Windows resize gesture coverage |
 | [win-client-app/relay/resize_frame.go](win-client-app/relay/resize_frame.go) | Overlay size and position for an edge drag |
@@ -324,6 +326,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [win-client-app/types/neutralino-legacy.d.ts](win-client-app/types/neutralino-legacy.d.ts) | Neutralino global API declarations used by the client TypeScript build |
 | [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |
+| [spec/client-spare-window.md](spec/client-spare-window.md) | Preloaded overlay window for faster New Window, limited by available memory |
 | [spec/client-releases.md](spec/client-releases.md) | Public client downloads for Windows and macOS on GitHub releases, and the Windows update manifest |
 | [win-client-app/script/build-server.js](win-client-app/script/build-server.js) | Identified remote build queue and shared-folder protocol |
 | [win-client-app/script/build-server-core.js](win-client-app/script/build-server-core.js) | Build lifecycle and cancellation coordination |

@@ -15,6 +15,8 @@ int main(int argc, const char *argv[]) {
         NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
         NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
         config.createsNewApplicationInstance = YES;
+        // A hidden spare window must not take focus from the current application.
+        if ([arguments containsObject:@"--window-hidden=true"]) config.activates = NO;
         config.arguments = arguments;
         config.environment = @{ @"DYLD_INSERT_LIBRARIES": library };
         __block NSRunningApplication *application = nil;

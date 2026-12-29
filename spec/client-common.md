@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.5.0 | **Last modified:** 2026-12-29
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.6.0 | **Last modified:** 2026-12-29
 
 ## Scope
 
@@ -124,7 +124,7 @@ The cursor shows where pressing and dragging moves the overlay.
 
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
 - Hovering anywhere over an expanded overlay shows the top-left minimize and top-right close controls at the same full size as the other controls. They do not start small or change size when the pointer approaches. Hovering the top-left control still reveals the remaining controls. Verify the hover and exit behavior on macOS and Windows without changing minimized-overlay controls.
-- The overlay control that opens a new window with the layout menu behaves like the tray's **New Window**: every activation opens one overlay showing the complete layout menu, with its roles and layouts once their data is available. A window that is slow to start or fails to start does not block later activations. Cover repeated activations and a failed start with automated tests, and verify on Windows.
+- The overlay control that opens a new window with the layout menu behaves like the tray's **New Window**: every activation opens one overlay showing the complete layout menu, with its roles and layouts once their data is available. A window that is slow to start or fails to start does not block later activations. Cover repeated activations and a failed start with automated tests, and verify on Windows. The [spare window](client-spare-window.md) makes these openings faster.
 
 ## Background window
 
@@ -157,3 +157,4 @@ The cursor shows where pressing and dragging moves the overlay.
 - [Standalone Windows client](standalone-client.md)
 - [macOS development client](macos-development-client.md)
 - [Stream layouts](stream-layout.md)
+- [Spare overlay window](client-spare-window.md)

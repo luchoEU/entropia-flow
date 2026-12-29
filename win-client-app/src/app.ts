@@ -2,7 +2,7 @@ import { showPopupError } from './popupDiagnostics';
 import { Socket } from "./socket";
 import { Tray } from "./tray";
 import { Updater } from "./updater";
-import { openLastGameWindows } from "./windows";
+import { openLastGameWindows, startSpareWindow } from "./windows";
 import { initMacMenu, prepareMacMenuStartup } from './macMenu';
 import { reportMacStartupFailure } from './macStartup';
 import { StandaloneStorage } from './standaloneStorage';
@@ -40,6 +40,7 @@ async function start(): Promise<void> {
     Tray.init();
     if (NL_OS === 'Windows') Updater.init();
     await Promise.all([startup, openLastGameWindows()]);
+    startSpareWindow();
 }
 
 void start().catch(error => {

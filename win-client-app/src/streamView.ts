@@ -8,12 +8,13 @@ import { screensChanged } from "./position";
 import { edgeCursor, edgesAt, WindowsResizeGesture } from "./windowsResizeGesture";
 import { SkillScannerChannel } from "./skillScannerChannel";
 import { editorOpenResultKey } from './editorOpen';
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables, overlayResizeKind } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, showSpareOverlay, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables, overlayResizeKind } from "./render";
 import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot, serializeOverlayVariables } from './overlayScreenshot';
 import { DirectOverlaySaveReceiver, respondToOverlaySave, respondToRoleReuse, scheduleIdentificationFallback } from './overlayLifecycle';
 import { AdaptiveStoragePoll, InitializationWakeBurst, WindowInitializationPoll, WindowMessagePoll } from './directOverlayCommands';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming, summarizePageStartup } from './layoutTiming';
 import { interpolate } from "./utils";
+import { SPARE_HEARTBEAT_MS, SPARE_RECORD_KEY, spareShownKey, spareWanted } from "./spareWindow";
 import { readClientSettings, readDefinitionSelectionFromStorage } from "./clientSettings";
 import { WindowData } from "./windows";
 import { initMacMenu } from './macMenu';
@@ -158,6 +159,12 @@ const initReceiver = new WindowInitializationPoll(
         if (!d.length) { completeEmptyOverlayInitialization(); return; }
         let initData: WindowData;
         try { initData = JSON.parse(d); } catch { return; }
+        if ((initData as { spareShow?: boolean }).spareShow) {
+            clearInterval(spareWatch);
+            void showSpareOverlay(() => Neutralino.storage.setData(spareShownKey(launchId!), '1'))
+                .catch(error => console.error('Could not show the spare overlay', error));
+            return;
+        }
         void setInitData(initData).catch(async error => {
             if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: errorDescription(error) })).catch(() => {});
             await showPopupError('Could not open layout', error, 'overlay');
@@ -173,3 +180,12 @@ const initPoll = new WindowMessagePoll(async () => {
 });
 const initInterval = setInterval(() => { void initPoll.periodic(); }, 100);
 const initWakeBurst = new InitializationWakeBurst(() => initComplete, () => { void initPoll.request(); });
+
+let spareMissed = 0;
+// A hidden spare closes itself once the main client stops listing it, including after a main crash.
+const spareWatch = new URLSearchParams(location.search).get('spare') === '1' ? setInterval(() => {
+    void Neutralino.storage.getData(SPARE_RECORD_KEY).then(record => {
+        spareMissed = spareWanted(record, launchId!, Date.now()) ? 0 : spareMissed + 1;
+        if (spareMissed >= 2) return closeOverlay(false);
+    }).catch(() => {});
+}, SPARE_HEARTBEAT_MS) : undefined;

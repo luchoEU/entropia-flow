@@ -3,7 +3,7 @@ import { clientVersion } from "./const";
 import { developmentClient } from "./buildMode";
 import { Socket } from "./socket";
 import { Updater } from "./updater";
-import { openGameWindow, openSettingsWindow } from "./windows";
+import { openNewWindow, openSettingsWindow } from "./windows";
 import { openNewOverlay } from "./newOverlay";
 import { accountNeedsSignIn } from './accountControls';
 import { trayIcon, trayMenuItems } from './trayMenu';
@@ -47,7 +47,7 @@ async function onTrayMenuItemClicked(event: any) {
             openSettingsWindow();
             break;
         case "NEW":
-            void openNewOverlay('tray', () => openGameWindow());
+            void openNewOverlay('tray', () => openNewWindow());
             break;
         case "VERSION": {
             if (NL_OS !== 'Windows') {
