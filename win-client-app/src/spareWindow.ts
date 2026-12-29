@@ -33,6 +33,10 @@ export interface SpareWindowPlatform {
     /** Settings that apply only when a window is created. */
     signature(): Promise<string>;
     open(launchId: string): Promise<void>;
+    /** Calculate the hidden window's menu data; the launch ID is its overlay ID. */
+    prepare(launchId: string): Promise<void>;
+    /** Drop the data of a spare that will not be shown. */
+    release(launchId: string): void;
     /** The launches that may stay alive while hidden. */
     publish(launchIds: string[]): Promise<void>;
     show(pid: number, launchId: string): Promise<void>;
@@ -85,6 +89,8 @@ export class SpareWindow {
         this.launches.add(next.launchId);
         try {
             await this.heartbeat();
+            // Without prepared data the spare still opens; its menu fills in once shown.
+            await this.platform.prepare(next.launchId).catch(() => this.platform.log('Could not prepare the spare window menu'));
             await this.platform.open(next.launchId);
         } catch { await this.fail('Could not create the spare window', next); }
     }
@@ -105,7 +111,7 @@ export class SpareWindow {
         this.showing = spare.launchId;
         const pid = spare.pid;
         try {
-            if (spare.signature !== await this.platform.signature()) { await this.kill(pid); return false; }
+            if (spare.signature !== await this.platform.signature()) { this.platform.release(spare.launchId); await this.kill(pid); return false; }
             await this.platform.show(pid, spare.launchId);
             if (await this.platform.waitShown(spare.launchId, SHOW_MS)) {
                 this.failures = 0;
@@ -122,6 +128,7 @@ export class SpareWindow {
             this.showing = undefined;
             this.platform.later(() => { void this.check(); }, REPLACE_MS);
         }
+        this.platform.release(spare.launchId);
         await this.kill(pid);
         return false;
     }
@@ -142,6 +149,7 @@ export class SpareWindow {
     private async discard(): Promise<void> {
         const spare = this.current;
         this.current = undefined;
+        if (spare) this.platform.release(spare.launchId);
         await this.heartbeat();
         if (spare?.pid !== undefined) await this.kill(spare.pid);
     }

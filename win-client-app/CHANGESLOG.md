@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Save Crafting scan captures and OCR diagnostic reports locally.
 - Show a drag cursor over the areas that move an overlay.
 - Open **New Window** faster by keeping a hidden spare window when memory allows.
+- New Window shows its roles and layouts immediately when a prepared window is ready (standalone mode).
 - Double-click a layout to restore its original size.
 - Double-click a window edge on Windows to toggle between the original and previous size, as on Mac.
 - Importing a layout replaces your layout with the same name and reloads open windows.

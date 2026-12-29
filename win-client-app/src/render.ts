@@ -1094,7 +1094,10 @@ let _lastActionLayoutId: string | undefined;
 /// Controller ///
 
 //const _sLastWindowId;
-let _overlayId: string = crypto.randomUUID();
+// A spare's menu data is prepared under its launch ID.
+const _spareOverlayId = typeof window !== 'undefined' && new URLSearchParams(window.location?.search ?? '').get('spare') === '1'
+    ? new URLSearchParams(window.location.search).get('launch') : null;
+let _overlayId: string = _spareOverlayId || crypto.randomUUID();
 const _desiredBackgrounds = new Map<string, number>();
 let _layoutId = UNAVAILABLE_LAYOUT_ID;
 function currentOverlayVariables(): Record<string, unknown> | undefined {

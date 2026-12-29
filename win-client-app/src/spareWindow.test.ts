@@ -3,12 +3,14 @@ import { SpareWindow, parseMacMemory, parseWindowsMemory, spareWanted, type Memo
 
 function setup(memory: MemoryReading | undefined = { available: 50, critical: false }) {
     const state = { memory, signature: 'a', alive: true, answers: true, openFails: false, now: 0, ids: 0 };
-    const opened: string[] = [], killed: number[] = [], shown: number[] = [], published: string[][] = [];
+    const opened: string[] = [], killed: number[] = [], shown: number[] = [], published: string[][] = [], prepared: string[] = [], released: string[] = [];
     const spare = new SpareWindow({
         memory: async () => { if (!state.memory) throw new Error('unavailable'); return state.memory; },
         signature: async () => state.signature,
         open: async id => { if (state.openFails) throw new Error('no window'); opened.push(id); },
         publish: async ids => { published.push(ids); },
+        prepare: async id => { prepared.push(id); },
+        release: id => { released.push(id); },
         show: async pid => { shown.push(pid); },
         waitShown: async () => state.answers,
         alive: async () => state.alive,
@@ -19,7 +21,7 @@ function setup(memory: MemoryReading | undefined = { available: 50, critical: fa
         log: () => {},
     });
     const ready = async (pid = 10) => { await spare.check(); spare.identify(pid, opened.at(-1)!); };
-    return { spare, state, opened, killed, shown, published, ready };
+    return { spare, state, opened, killed, shown, published, prepared, released, ready };
 }
 
 describe('spare window memory rule', () => {
@@ -211,5 +213,49 @@ describe('spare window use', () => {
         expect(claimed).toBe(true);
         expect(other).toBe(false);
         expect(test.killed).toEqual([12]);
+    });
+});
+
+describe('spare window menu data', () => {
+    it('is prepared for a new spare and kept when the spare is shown', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const test = setup();
+        await test.ready();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await test.spare.activate();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(test.prepared).toEqual(['spare-1']);
+        expect(test.released).toEqual([]);
+    });
+
+    it('is released when the spare is closed or does not appear', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const closed = setup();
+        await closed.ready();
+        const silent = setup();
+        await silent.ready();
+        silent.state.answers = false;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await closed.spare.stop();
+        await silent.spare.activate();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(closed.released).toEqual(['spare-1']);
+        expect(silent.released).toEqual(['spare-1']);
     });
 });

@@ -308,6 +308,10 @@ class StandaloneStream {
         await this.builder.registerOverlay(id, definitionId, initialState)
     }
 
+    async prepareOverlay(id: string, definitionId: string): Promise<void> {
+        await this.builder.prepareOverlay(id, definitionId)
+    }
+
     async initializeOverlay(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void> {
         await this.builder.initializeOverlay(id, definitionId, sourceId, snapshotId)
     }

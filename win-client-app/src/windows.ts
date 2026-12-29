@@ -161,11 +161,23 @@ const spareWindow = new SpareWindow({
     memory: async () => isMac()
         ? parseMacMemory(await spareCommand('/usr/sbin/sysctl -n kern.memorystatus_level kern.memorystatus_vm_pressure_level'))
         : parseWindowsMemory(await spareCommand(`powershell -NoProfile -NonInteractive -Command "$o = Get-CimInstance Win32_OperatingSystem; '{0} {1}' -f $o.FreePhysicalMemory, $o.TotalVisibleMemorySize"`)),
-    signature: async () => JSON.stringify(overlayWindowOptions(await readClientSettings())),
+    signature: async () => {
+        const settings = await readClientSettings();
+        return JSON.stringify([overlayWindowOptions(settings), settings.operatingMode, settings.chooserLayoutId]);
+    },
     open: async launchId => {
         const options = { ...overlayWindowOptions(await readClientSettings()), title: 'Entropia Flow Spare', hidden: true };
         await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
             (url, windowOptions) => Neutralino.window.create(url, windowOptions), `/streamView.html?launch=${launchId}&spare=1`);
+    },
+    prepare: async launchId => {
+        const settings = await readClientSettings();
+        // The extension would save an overlay it is asked to register.
+        if (settings.operatingMode !== 'standalone') return;
+        usedLayouts.reserveMany([{ launchId, layoutId: settings.chooserLayoutId || 'entropiaflow.chooser', overlayId: launchId, prepared: true }]);
+    },
+    release: launchId => {
+        if (usedLayouts.cancelReservation(launchId) && !usedLayouts.hasOverlay(launchId)) sendMessageToRelay('unregister-overlay', { overlayId: launchId });
     },
     publish: launchIds => Neutralino.storage.setData(SPARE_RECORD_KEY, JSON.stringify({ time: Date.now(), launchIds })),
     show: async pid => {

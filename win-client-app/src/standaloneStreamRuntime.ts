@@ -51,6 +51,7 @@ interface StreamPublisher {
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
     changeState(layoutId: string, key: string, value: unknown): Promise<void>;
     registerOverlay?(id: string, definitionId: string, initialState?: Record<string, string>): Promise<void>;
+    prepareOverlay?(id: string, definitionId: string): Promise<void>;
     setOverlayActionBusy?(id: string, busy: boolean): void;
     initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
     rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
@@ -363,6 +364,10 @@ class StandaloneStreamRuntime {
                 this.requestRefresh(); refreshScheduled = true; break;
             case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
             case 'register-overlay':
+                if (payload.prepared) {
+                    if (!this.publisher.prepareOverlay) throw new Error('Overlay preparation is unavailable');
+                    await this.publisher.prepareOverlay(payload.overlayId, payload.layoutId); break;
+                }
                 if (!this.publisher.registerOverlay) throw new Error('Overlay registration is unavailable');
                 await this.publisher.registerOverlay(payload.overlayId, payload.layoutId, payload.initialState); break;
             case 'initialize-overlay':

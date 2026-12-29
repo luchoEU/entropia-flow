@@ -1,5 +1,5 @@
 # Spare Overlay Window Specification
-**Status:** Final contract for faster **New Window** on Windows and macOS. | **Version:** 1.0.1 | **Last modified:** 2026-12-29
+**Status:** Final contract for faster **New Window** on Windows and macOS. | **Version:** 1.1.0 | **Last modified:** 2026-12-29
 
 ## Spare window
 
@@ -9,6 +9,7 @@ The client keeps at most one hidden, preloaded overlay window while memory allow
 | --- | --- |
 | Use | Every **New Window** action (tray, Mac menus, overlay control) shows the spare. Other openings are unaffected. |
 | Result | The shown window has the current data, settings, position, and behavior of a normally opened window. |
+| Menu data | While hidden, the spare's layout menu data is calculated and kept current, so it appears with its roles and layouts already listed, without waiting for storage. This saves no overlay state. |
 | Fallback | If no spare is ready, or it does not appear within 2 s, open a window normally and discard the spare. One activation never produces two windows. |
 | Hidden state | No visible window, Dock icon, taskbar entry, or focus change. |
 | Isolation | Until shown, it is not an open overlay: exclude it from saved sessions, restore, role switching, layout usage, and screenshots. |
@@ -37,7 +38,8 @@ The client keeps at most one hidden, preloaded overlay window while memory allow
 
 - Automated tests cover the memory boundaries, check failure, fallback, repeated activations, isolation, and shutdown.
 - On macOS and Windows, record **New Window** time with and without a spare, and the spare's memory and idle CPU use.
-- With a spare, the window appears within 0.5 s.
+- With a spare, the window appears with its complete layout menu within 0.5 s.
+- A role, favorite, or layout change made while the spare is hidden appears in the shown menu.
 - A memory check causes no visible window or stutter.
 
 ## Related specs
