@@ -45,10 +45,17 @@ class BuildServer {
         this.controller = new BuildController(root, id => {
             writeAtomic(this.state(id), { id, status: 'STARTING' });
             return start(id);
-        }, publish, stop);
+        }, publish, stop, (id, error) => this.publishFailed(id, error));
     }
     state(id) { return path.join(this.jobs, id, 'state.json'); }
     log(message) { this.report(`[${this.now().toISOString()}] ${message}`); }
+    // Publication runs in the server, so its errors reach the build log only from here.
+    publishFailed(id, error) {
+        const message = `Publication failed: ${error?.stack || error}`;
+        this.log(`Build ${id}: ${message}`);
+        try { fs.appendFileSync(path.join(this.jobs, id, 'build.log'), `\n${message}\n`); }
+        catch (failure) { console.error('Could not write build log:', failure.message); }
+    }
     latestOutput(id) {
         let fd;
         try {

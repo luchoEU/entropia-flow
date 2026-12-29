@@ -200,3 +200,25 @@ describe('restored overlay layouts', () => {
     });
 
 });
+
+it('keeps a prepared overlay until its window reports the same layout', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const sent: unknown[][] = [];
+    const registry = new WindowLayoutRegistry(() => {}, items => sent.push(items));
+    registry.reserveMany([{ launchId: 'spare', layoutId: 'chooser', overlayId: 'spare', prepared: true }]);
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    registry.publish();
+    registry.set(10, 'chooser', 'spare');
+    registry.publish();
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(sent[1]).toEqual([{ overlayId: 'spare', layoutId: 'chooser', prepared: true }]);
+    expect(sent.at(-1)).toEqual([{ overlayId: 'spare', layoutId: 'chooser' }]);
+});

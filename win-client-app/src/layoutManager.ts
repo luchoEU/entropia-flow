@@ -5,6 +5,7 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { sendMessageToMain } from './messages';
 import { requestEditorOpen } from './editorOpen';
 import { CloneOutcomeUnknown, OverviewClone } from './overviewClone';
+import { saveJsonExport } from './saveExport';
 
 initMacMenu(false);
 Neutralino.init();
@@ -68,7 +69,7 @@ async function refresh() {
         row.append(button('Open overlay', () => send('open-layout-overlay', { id }, 'entropia-flow-client')));
         row.append(button(layout.readonly ? 'View Definition' : 'Edit', () => send('edit-layout', { id }, 'entropia-flow-client')));
         row.append(button('Clone', () => cloneLayout(id)), button('Export', async () => {
-            const blob = new Blob([await storage.exportLayout(id)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await saveJsonExport(`${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`, await storage.exportLayout(id));
         }));
         if (!layout.readonly) row.append(button('Delete', () => send('delete-layout', { id })));
         list.append(row);

@@ -1060,7 +1060,7 @@ describe('standalone stream storage', () => {
         await storage.cloneLayout('editable-mode', 'mode-copy', 'Copy', '', 2);
         const copy = (await storage.loadStream()).layouts['mode-copy'];
         const exported = JSON.parse(await storage.exportLayout('mode-copy'));
-        await storage.importLayout('mode-import', JSON.stringify(exported));
+        await storage.importLayout('mode-import', JSON.stringify({ ...exported, name: 'Imported mode' }));
         const imported = (await storage.loadStream()).layouts['mode-import'];
         // ASSERT
         expect(copy.resizeMode).toBe('reflow');
@@ -1233,7 +1233,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(25);
+        expect(Object.keys(initial.layouts)).toHaveLength(24);
         expect(reloaded.layouts['entropiaflow.angler']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.mining']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
@@ -1423,7 +1423,7 @@ describe('standalone stream storage', () => {
         await storage.cloneLayout('entropiaflow.variables', 'copy', 'Copy', 'Author', 123);
         const clone = (await storage.loadStream()).layouts.copy;
         const exported = JSON.parse(await storage.exportLayout('copy'));
-        await storage.importLayout('imported', JSON.stringify(exported));
+        await storage.importLayout('imported', JSON.stringify({ ...exported, name: 'Imported copy' }));
         const imported = (await storage.loadStream()).layouts.imported;
         // ============================================================================
         // ASSERT
@@ -1680,7 +1680,7 @@ describe('standalone stream storage', () => {
         // ACT
         // ============================================================================
         const exported = await storage.exportLayout('source');
-        await storage.importLayout('copy', exported);
+        await storage.importLayout('copy', JSON.stringify({ ...JSON.parse(exported), name: 'Separate copy' }));
         const invalid = await Promise.allSettled([
             storage.importLayout('invalid', '{"schema":2}'),
             storage.importLayout('legacy', JSON.stringify({ ...JSON.parse(exported), schema: 1, parameters: [] })),
@@ -1945,7 +1945,7 @@ it('preserves layout specifications through edits, history, cloning and transfer
     await storage.redoLayout('spec-source');
     await storage.cloneLayout('spec-source', 'spec-copy', 'Copy', 1);
     const exported = await storage.exportLayout('spec-source');
-    await storage.importLayout('spec-import', exported);
+    await storage.importLayout('spec-import', JSON.stringify({ ...JSON.parse(exported), name: 'Imported specification' }));
     const reloaded = await new StandaloneStreamStorage(area).loadStream();
     // ============================================================================
     // ASSERT

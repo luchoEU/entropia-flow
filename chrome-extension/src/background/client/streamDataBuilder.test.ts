@@ -5319,7 +5319,7 @@ test.each([false, true])('holds hunting return and its tooltip across refreshes 
     expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (2.8 * 100))
     expect(refreshed.dpp).toBe('2.80')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
-    expect(next.return_).toBe('33.33%')
+    expect(next.return_).toBe('50.00%')
     expect(reset.return_).toBe('')
 })
 
@@ -5817,4 +5817,37 @@ test('keeps calculation session state only while its overlay is open', async () 
     expect(reopened.layoutData['overlay:one'].value).toBe('updated')
     expect(saved.get('one').state.sessionValue).toBeUndefined()
     expect(api.saveOverlay).not.toHaveBeenCalled()
+})
+
+test('a prepared overlay gets data without being saved until it is registered', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const saved: string[] = []
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { ready: 'yes' };" } }, modules: [] })
+    api.loadOverlay = async () => undefined
+    api.saveOverlay = async (id: string) => { saved.push(id) }
+    const builder = new StreamDataBuilder(api) as any
+    builder.directEvaluation = true
+    await builder.updateState('stream')
+    const data = async () => (await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))).renderData.layoutData['overlay:spare']
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.prepareOverlay('spare', 'demo')
+    const prepared = await data()
+    const savedWhilePrepared = [...saved]
+    await builder.registerOverlay('spare', 'demo')
+    const savedWhenShown = [...saved]
+    await builder.prepareOverlay('discarded', 'demo')
+    builder.unregisterOverlay('discarded')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(prepared.ready).toBe('yes')
+    expect(savedWhilePrepared).toEqual([])
+    expect(savedWhenShown).toEqual(['spare'])
+    expect(builder._overlayInstances.discarded).toBeUndefined()
 })

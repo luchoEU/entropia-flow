@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -145,5 +146,44 @@ func TestCraftingDiagnosticRecordsMultipleDisplays(t *testing.T) {
 	// ============================================================================
 	if err != nil || reading.Blueprint != "Widget Blueprint" || len(report.Displays) != 2 || report.Displays[0].Error != "display unavailable" || report.Displays[1].Attempts[0].Reading == nil {
 		t.Fatalf("reading %#v report %#v error %v", reading, report, err)
+	}
+}
+
+func TestCraftingDiagnosticKeepsLatestFailureOfEachError(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	root := t.TempDir()
+	t.Setenv("ENTROPIA_FLOW_DIAGNOSTICS_DIR", root)
+	save := func(outcome, message string) {
+		if _, err := saveCraftingDiagnostic("", craftingDiagnostic{Time: time.Now(), Stage: "validation", Outcome: outcome, Error: message}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errorsDir := filepath.Join(root, "crafting-scan-errors")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	save("failure", "ambiguous crafting result")
+	save("failure", "construction session is not clearly visible")
+	save("success", "")
+	save("cancelled", "context canceled")
+	kept, err := os.ReadFile(filepath.Join(errorsDir, "ambiguous-crafting-result", "diagnostic.json"))
+	for i := 0; i < 12; i++ {
+		time.Sleep(5 * time.Millisecond)
+		save("failure", fmt.Sprintf("error %d", i))
+	}
+	entries, listErr := os.ReadDir(errorsDir)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !strings.Contains(string(kept), "ambiguous crafting result") {
+		t.Fatalf("earlier error %s, %v", kept, err)
+	}
+	if listErr != nil || len(entries) != 10 {
+		t.Fatalf("kept %d, %v", len(entries), listErr)
+	}
+	if _, err := os.Stat(filepath.Join(errorsDir, "error-11")); err != nil {
+		t.Fatal(err)
 	}
 }

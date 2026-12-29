@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.4.0 | **Last modified:** 2026-11-25
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.6.0 | **Last modified:** 2026-12-29
 
 ## Scope
 
@@ -95,6 +95,26 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Drag non-interactive layout background to move an overlay. Use the same rules for every layout. Buttons, selectable rows, inputs, links, and scrollbars remain interactive.
 - Test background dragging and interactive controls across layouts, including the chooser and scanner.
 
+### Drag cursor
+
+The cursor shows where pressing and dragging moves the overlay.
+
+| Platform | Over a draggable area | While dragging |
+| --- | --- | --- |
+| Windows | `move` (four arrows) | `move` |
+| macOS | `grab` (open hand) | `grabbing` (closed hand) |
+
+| Area | Cursor |
+| --- | --- |
+| Drag handle, when the layout has one (see [stream layouts](stream-layout.md)) | Drag cursor; the rest of the layout shows none |
+| Otherwise, non-interactive background | Drag cursor |
+| Minimized restore icon | Drag cursor |
+| Controls, selectable text, scrollbars, resize areas, and the 5px window edge margin | Their normal cursor |
+
+- The cursor matches the actual drag behavior on every layout, including after content changes.
+- It applies when the overlay is not focused.
+- Verify each area on Windows and macOS.
+
 - Selecting a layout in the chooser responds promptly, shows progress while initialization is pending, and presents the selected layout without unnecessary waits. Preserve the selected overlay's state and remembered geometry; report initialization failures and allow retry. Test and measure chooser selection in the desktop client.
 
 - A minimized overlay shows only the restore icon in a square window with equal margins. Hover shows **Restore** without changing the icon or displaying other controls or a border. Dragging moves it; a click or keyboard activation restores its previous size.
@@ -103,7 +123,8 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Cover captured and retargeted pointer events, dragging, a subsequent click, and keyboard activation with regression tests. Verify window bounds, equal margins, tooltip, and size restoration on Windows and macOS.
 
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
-- When the pointer approaches the overlay's close control, temporarily enlarge the control to match the expanded icons. Return it to its compact size when the pointer leaves, while keeping its close action available. Verify the hover and exit behavior without changing minimized-overlay controls.
+- Hovering anywhere over an expanded overlay shows the top-left minimize and top-right close controls at the same full size as the other controls. They do not start small or change size when the pointer approaches. Hovering the top-left control still reveals the remaining controls. Verify the hover and exit behavior on macOS and Windows without changing minimized-overlay controls.
+- The overlay control that opens a new window with the layout menu behaves like the tray's **New Window**: every activation opens one overlay showing the complete layout menu, with its roles and layouts once their data is available. A window that is slow to start or fails to start does not block later activations. Cover repeated activations and a failed start with automated tests, and verify on Windows. The [spare window](client-spare-window.md) makes these openings faster.
 
 ## Background window
 
@@ -136,3 +157,4 @@ This specification defines behavior common to both desktop clients. The [Windows
 - [Standalone Windows client](standalone-client.md)
 - [macOS development client](macos-development-client.md)
 - [Stream layouts](stream-layout.md)
+- [Spare overlay window](client-spare-window.md)

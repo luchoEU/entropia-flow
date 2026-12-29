@@ -9,14 +9,13 @@ import traderAuctionLayout from '../../view/application/helpers/layout/trader-au
 import traderOwnedLayout from '../../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json'
 import inventoryLayout from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variablesLayout from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
-import refinedLayout from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import historyLayout from '../../view/application/helpers/layout/collector-history.entropiaflow.layout.json'
 import huntLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import crafterLayout from '../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 
 type NativeOptions = { signal?: AbortSignal; timeoutMs?: number }
-const auditedBuiltinLayouts = [globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
+const auditedBuiltinLayouts = [globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript]
 // These formulas preserve the tracked input objects, but are not necessarily
 // eligible for the separate native layout evaluator below.
 const cacheSafeBuiltinLayouts = [STANDARD_CHOOSER_FORMULA, historyLayout.formulaJavaScript, crafterLayout.formulaJavaScript, huntLayout.formulaJavaScript]
@@ -107,7 +106,6 @@ const builtinOptionalInputs = new Map<string, Set<string>>([
     [traderAuctionLayout.formulaJavaScript, new Set(['traderInventory', 'traderExpanded', 'traderFavorites', 'traderFilter', 'traderSort', 'traderAscending'])],
     [inventoryLayout.formulaJavaScript, new Set(['currentInventory', 'inventorySearch', 'inventorySort'])],
     [variablesLayout.formulaJavaScript, new Set(['variablesCatalog', 'streamVariables', 'streamVariableMetadata', 'variablesSearch', 'variablesSort', 'variablesExpanded', 'variablesWidthSource', 'variablesWidthName', 'variablesWidthValue', 'variablesWidthSchema', 'variablesWidthDescription'])],
-    [refinedLayout.formulaJavaScript, new Set(['inventorySettings', 'refinedForceNexus', 'refinedVibrantSweat', 'refinedDilutedSweat', 'refinedSweetstuff', 'refinedFruit', 'refinedMind', 'refinedLight', 'refinedNutrio', 'refinedValueMind', 'refinedValueLight', 'refinedValueNutrio', 'refinedMaterial', 'streamActionError'])],
 ])
 
 function ordinaryData(value: unknown, seen = new Set<object>()): boolean {

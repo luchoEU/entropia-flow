@@ -1,45 +1,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { publishExecutable, publishMainApp } = require('./mac-executable');
-const { runtimePath, migrateRuntime, migrateAppStorage, macRuntimeConfig } = require('./mac-runtime');
-const { findMacTesseract, prepareMacTesseract } = require('./mac-tesseract');
 const os = require('node:os');
+const { spawnSync } = require('node:child_process');
+const { publishMainApp } = require('./mac-executable');
+const { runtimePath, migrateRuntime, migrateAppStorage } = require('./mac-runtime');
+const { client, run, quoteShell, writeEditorLauncher, buildMacRuntime } = require('./mac-build');
 
 if (process.platform !== 'darwin') throw new Error('The Mac development client must be built on macOS');
-const client = path.resolve(__dirname, '..');
-const extension = path.resolve(client, '..', 'chrome-extension');
 const legacy = path.join(client, '.mac-dev');
 const output = runtimePath(os.homedir());
 const started = Date.now();
-const run = (command, args, cwd, env = process.env) => {
-    const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`${path.basename(command)} failed (${result.status})`);
-};
 
-try {
-    migrateRuntime(legacy, output);
-    migrateAppStorage(os.homedir(), output);
-    const loginBundle = path.join(output, 'relay', 'login', 'AccountLogin.app', 'Contents');
-    fs.mkdirSync(path.join(loginBundle, 'MacOS'), { recursive: true });
-    fs.mkdirSync(path.join(output, 'bin'), { recursive: true });
-    const menuBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-menu-build-'));
-    try {
-        const menuLibrary = path.join(menuBuild, 'mac-menu.dylib');
-        run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'UserNotifications', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m'), path.join(client, 'script', 'mac-window.m')], client);
-        publishExecutable(menuLibrary, path.join(output, 'bin', 'mac-menu.dylib'));
-        const supervisor = path.join(menuBuild, 'mac-window-supervisor');
-        run('clang', ['-fobjc-arc', '-framework', 'AppKit', '-o', supervisor, path.join(client, 'script', 'mac-window-supervisor.m')], client);
-        publishExecutable(supervisor, path.join(output, 'bin', 'mac-window-supervisor'));
-    } finally { fs.rmSync(menuBuild, { recursive: true, force: true }); }
-    // The shared window-restoration path enumerates storage on first launch.
-    fs.mkdirSync(path.join(output, '.storage'), { recursive: true });
-    const go = process.env.ENTROPIA_GO || 'go';
-    run(go, ['build', '-buildvcs=false', '-o', path.join(output, 'relay', 'EntropiaFlowClient-relay'), '.'], path.join(client, 'relay'));
-    const tesseract = findMacTesseract();
-    prepareMacTesseract(path.join(output, 'relay', 'tesseract'), tesseract.executable, tesseract.dataDir);
-    const rapidRoot = path.join(output, 'relay', 'rapidocr');
+/** Development keeps a Python environment and reuses it between builds. */
+function prepareDevelopmentOcr(rapidRoot) {
     const rapidPython = path.join(rapidRoot, 'venv310', 'bin', 'python');
     fs.mkdirSync(rapidRoot, { recursive: true });
     const runtimeReady = spawnSync(rapidPython, ['-c', 'import rapidocr_onnxruntime, cv2, onnxruntime'], { stdio: 'ignore' }).status === 0;
@@ -51,36 +24,16 @@ try {
     }
     fs.cpSync(path.join(client, 'relay', 'rapidocr', 'models'), path.join(rapidRoot, 'models'), { recursive: true, force: true });
     fs.copyFileSync(path.join(client, 'relay', 'rapidocr', 'mac_worker.py'), path.join(rapidRoot, 'mac_worker.py'));
-    const shellQuote = value => `'${value.replace(/'/g, "'\\''")}'`;
     const rapidLauncher = path.join(rapidRoot, 'RapidOcrWorker');
-    fs.writeFileSync(rapidLauncher, `#!/bin/sh\nexec ${shellQuote(rapidPython)} ${shellQuote(path.join(rapidRoot, 'mac_worker.py'))} "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(rapidLauncher, `#!/bin/sh\nexec ${quoteShell(rapidPython)} ${quoteShell(path.join(rapidRoot, 'mac_worker.py'))} "$@"\n`, { mode: 0o755 });
     fs.chmodSync(rapidLauncher, 0o755);
-    const loginSource = path.join(output, 'AccountLogin.generated.swift');
-    fs.writeFileSync(loginSource, ['NavigationPolicy.swift', 'CredentialStore.swift', 'WindowBounds.swift', 'AccountLogin.swift'].map(name => fs.readFileSync(path.join(client, 'login', name), 'utf8')).join('\n'));
-    const loginBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-login-build-'));
-    try {
-        const loginExecutable = path.join(loginBuild, 'AccountLogin');
-        run('swiftc', ['-module-cache-path', path.join(output, 'swift-module-cache'), '-o', loginExecutable, loginSource, '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'Security'], client);
-        publishExecutable(loginExecutable, path.join(loginBundle, 'MacOS', 'AccountLogin'));
-    } finally { fs.rmSync(loginBuild, { recursive: true, force: true }); }
-    fs.mkdirSync(path.join(loginBundle, 'Resources'), { recursive: true });
-    fs.copyFileSync(path.join(client, 'login', 'credentialFill.js'), path.join(loginBundle, 'Resources', 'credentialFill.js'));
-    fs.writeFileSync(path.join(loginBundle, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.login</string><key>CFBundleName</key><string>Entropia Sign In</string><key>CFBundleExecutable</key><string>AccountLogin</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n');
-    run('npm', ['run', 'stream-types'], extension);
-    const webpack = path.join(extension, 'node_modules', '.bin', 'webpack');
-    run(webpack, ['--config', 'webpack.stream.dev.js', '--devtool', 'source-map'], extension);
-    run(webpack, ['--config', 'webpack.standalone.js'], extension);
-    fs.cpSync(path.join(extension, 'dist.win', 'stream'), path.join(client, 'resources', 'stream', 'stream'), { recursive: true, force: true });
-    run('npm', ['run', 'build'], client, { ...process.env, ENTROPIA_DEVELOPMENT_BUILD: '1' });
-    fs.cpSync(path.join(client, 'resources'), path.join(output, 'resources'), { recursive: true, force: true });
-    fs.cpSync(path.join(extension, 'dist.win'), path.join(output, 'resources', 'stream'), { recursive: true, force: true });
-    fs.copyFileSync(path.join(client, 'script', 'mac-editor-launch.js'), path.join(output, 'mac-editor-launch.js'));
-    const quoteShell = value => `'${value.replace(/'/g, "'\\''")}'`;
-    const editorLauncher = path.join(output, 'launch-editor');
-    fs.writeFileSync(editorLauncher, `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(path.join(output, 'mac-editor-launch.js'))} "$@"\n`, { mode: 0o755 });
-    fs.chmodSync(editorLauncher, 0o755);
-    const config = macRuntimeConfig(JSON.parse(fs.readFileSync(path.join(client, 'neutralino.config.json'), 'utf8')));
-    fs.writeFileSync(path.join(output, 'neutralino.config.json'), JSON.stringify(config, null, 2) + '\n');
+}
+
+try {
+    migrateRuntime(legacy, output);
+    migrateAppStorage(os.homedir(), output);
+    buildMacRuntime(output, { development: true, prepareOcr: prepareDevelopmentOcr });
+    writeEditorLauncher(output, process.execPath);
     const architecture = process.arch === 'arm64' ? 'arm64' : 'x64';
     const binaryName = `neutralino-mac_${architecture}`;
     publishMainApp({

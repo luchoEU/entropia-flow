@@ -18,7 +18,7 @@ import { updateHunterInclusion, updateHunterMarkup } from '../../stream/hunterIt
 import { compress } from '../../view/application/atoms/compressionUtils'
 import { mergeDeep } from '../../common/merge'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
-import { createInitialStreamState, upgradeNavigationChooser } from '../../stream/defaultLayouts'
+import { createInitialStreamState, upgradeNavigationChooser, removeRetiredBuiltinLayouts } from '../../stream/defaultLayouts'
 import { initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../stream/defaultFormulaModules'
 import { updateChatTradeNotifications } from '../../stream/chatTradeNotifications'
 import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../stream/traderItemActions'
@@ -279,11 +279,12 @@ class AtomStorageBridge implements IApiStorage {
       changed = initializeHunterItemsModule(stream) || changed
       changed = initializeVariablesCatalogModule(stream) || changed
       changed = initializeCrafterStatusModule(stream) || changed
+      changed = removeRetiredBuiltinLayouts(stream) || changed
       for (const [id, builtin] of Object.entries(createInitialStreamState().layouts)) {
         const saved = stream.layouts?.[id]
         if (saved?.readonly) stream.layouts[id] = { ...saved, name: builtin.name, author: builtin.author }
       }
-      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
+      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.inventory-change', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true

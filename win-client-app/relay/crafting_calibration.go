@@ -17,6 +17,7 @@ import (
 type craftingCalibration struct {
 	mu                                     sync.Mutex
 	display, anchor, blueprint, results    image.Rectangle
+	construction                           image.Rectangle
 	window                                 *skillWindow
 	anchorImage                            image.Image
 	anchorHash, blueprintHash, resultsHash [32]byte
@@ -74,6 +75,12 @@ func craftingRegions(display craftingDiagnosticDisplay, reading craftingScreenRe
 	for _, line := range lines {
 		raw = append(raw, skillOCRLine{text: line.Text, bounds: line.Bounds})
 	}
+	window, windowFound := craftingWindow(raw)
+	raw = craftingWindowLines(raw)
+	lines = nil
+	for _, line := range raw {
+		lines = append(lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
+	}
 	for _, line := range append(craftingOCRRows(raw), craftingBlueprintCandidates(raw)...) {
 		lines = append(lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 	}
@@ -117,7 +124,13 @@ func craftingRegions(display craftingDiagnosticDisplay, reading craftingScreenRe
 	if anchor.Empty() || blueprint.Empty() || results.Empty() {
 		return nil, fmt.Errorf("invalid construction regions")
 	}
-	return &craftingCalibration{display: bounds, anchor: anchor, blueprint: blueprint, results: results}, nil
+	calibration := &craftingCalibration{display: bounds, anchor: anchor, blueprint: blueprint, results: results}
+	if windowFound {
+		calibration.construction = craftingLineRect(craftingDiagnosticLine{Bounds: window}, display)
+		calibration.blueprint = blueprint.Intersect(calibration.construction)
+		calibration.results = results.Intersect(calibration.construction)
+	}
+	return calibration, nil
 }
 
 func (s *skillService) calibrateCrafting(ctx context.Context, owner *directPeer) (craftingScreenReading, craftingDiagnostic, error) {
@@ -289,6 +302,9 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 	}
 	report.Displays = append(report.Displays, anchorReport)
 	if err != nil || anchor == nil || anchor.Bounds().Size() != cal.anchor.Size() || (craftingImageHash(anchor) != cal.anchorHash && !craftingAnchorMatches(cal.anchorImage, anchor)) {
+		if craftingOverlaps(cal.anchor, s.ownWindows()) {
+			return finish(craftingScreenReading{}, fmt.Errorf(craftingOverlayMessage))
+		}
 		return finish(craftingScreenReading{}, fmt.Errorf("construction window moved or is obscured"))
 	}
 	read := func(region image.Rectangle, oldHash *[32]byte, cache *[]skillOCRLine) error {
@@ -329,6 +345,11 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 			if numberErr == nil {
 				lines = append(lines, numbers...)
 			}
+		}
+		// These captures are already in screen coordinates.
+		lines, ignored := craftingSplitOwnText(lines, s.ownWindows(), craftingDiagnosticDisplay{Bounds: region, OCRSize: region.Size()})
+		for _, line := range ignored {
+			attempt.Ignored = append(attempt.Ignored, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 		}
 		for _, line := range lines {
 			attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
@@ -374,6 +395,9 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 			b := cal.window.Bounds
 			wide = wide.Intersect(image.Rect(b.Left, b.Top, b.Right, b.Bottom))
 		}
+		if !cal.construction.Empty() {
+			wide = wide.Intersect(cal.construction)
+		}
 		if wide == cal.blueprint || wide.Empty() {
 			return finish(craftingScreenReading{}, fmt.Errorf("blueprint name is clipped"))
 		}
@@ -392,6 +416,11 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 	lines = append(lines, cal.resultLines...)
 	report.Stage = "validation"
 	reading, err := parseCraftingScreen(lines)
+	own := s.ownWindows()
+	table := craftingDiagnosticDisplay{Bounds: cal.results, OCRSize: cal.results.Size()}
+	if craftingResultsCovered(cal.resultLines, own, table, cal.results.Max.Y) || (err != nil && (craftingOverlaps(cal.blueprint, own) || craftingOverlaps(cal.results, own))) {
+		reading, err = craftingScreenReading{}, fmt.Errorf(craftingOverlayMessage)
+	}
 	if err == nil {
 		err = verify(cal.window)
 	}

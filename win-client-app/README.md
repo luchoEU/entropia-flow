@@ -26,6 +26,10 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 | Neutralino CLI | Build desktop app | `npm install -g @neutralinojs/neu` |
 | rsrc | Embed icon in relay exe | `go install github.com/akavel/rsrc@latest` |
 
+## macOS release
+
+On an Apple silicon Mac, run `npm run mac-release` in `win-client-app`. It creates `dist/EntropiaFlowClient_vX.Y.Z-mac-arm64.zip` with a self-contained `Entropia Flow.app`. The build needs Go, Xcode command line tools, the official Node.js, Python 3.9–3.12, Homebrew Tesseract, and the Neutralino Mac binary in `bin`. See the [release specification](../spec/client-releases.md#macos-release).
+
 ## Features
 
 - Reads the game log in real time and routes it to the active client mode

@@ -88,6 +88,9 @@ func skillProgress(ctx context.Context, stage string) {
 }
 
 type skillRPC struct {
+	Pid             int                    `json:"pid"`
+	Edges           string                 `json:"edges"`
+	LockAspect      bool                   `json:"lockAspect"`
 	MapID           string                 `json:"mapId"`
 	MapDirectory    string                 `json:"mapDirectory"`
 	MapTile         string                 `json:"mapTile"`
@@ -425,6 +428,7 @@ type skillService struct {
 	crafting                    map[*directPeer]*craftingCalibration
 	craftingLocate              func() (*skillWindow, error)
 	craftingVerify              func(*skillWindow) error
+	craftingOwnWindows          func() []image.Rectangle
 	miningDisplays              func() []image.Rectangle
 	miningCalibrationDisplays   func([]image.Rectangle) ([]int, error)
 	miningCapture               func(image.Rectangle) (image.Image, error)
@@ -464,7 +468,7 @@ func newSkillService() *skillService {
 			displays = append(displays, screenshot.GetDisplayBounds(i))
 		}
 		return displays
-	}, miningCalibrationDisplays: platformMiningCalibrationDisplays, miningBatchOCR: miningPlatformOCR(), saveMiningDiagnostic: persistMiningDiagnostic, saveMiningAttemptDiagnostic: persistMiningAttemptDiagnostic, saveCraftingDiagnostic: persistCraftingDiagnostic, miningCapture: func(region image.Rectangle) (image.Image, error) { return screenshot.CaptureRect(region) }, miningOCR: recognizeMiningText, captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+	}, miningCalibrationDisplays: platformMiningCalibrationDisplays, craftingOwnWindows: platformOwnWindows, miningBatchOCR: miningPlatformOCR(), saveMiningDiagnostic: persistMiningDiagnostic, saveMiningAttemptDiagnostic: persistMiningAttemptDiagnostic, saveCraftingDiagnostic: persistCraftingDiagnostic, miningCapture: func(region image.Rectangle) (image.Image, error) { return screenshot.CaptureRect(region) }, miningOCR: recognizeMiningText, captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
 		return genericSkillOCRForEngine(ctx, img, origin, "tesseract")
 	}, primitivePanelOCR: autoSkillPanelOCR, primitiveNumeric: recognizeSkillImage, primitiveSingleCharacter: tesseractSkillSingleDigit, verifyGridReference: primitiveVerifyGridReference, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
 		return screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
@@ -1224,6 +1228,11 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	}
 	switch request.Action {
+	case "window-resize-drag":
+		go func() {
+			skillRespond(owner, request.RequestID, true, dragResizeWindow(owner.done, request.Pid, request.Edges, request.LockAspect))
+		}()
+		return
 	case "map-catalog", "map-list", "map-tile", "map-data-directory":
 		go func() {
 			if request.Action == "map-data-directory" {

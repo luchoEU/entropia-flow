@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import "mac-bundle.h"
 #import <WebKit/WebKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <signal.h>
@@ -127,7 +128,7 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
     editRoot.submenu = edit; [bar addItem:editRoot];
 }
 - (void)publicationTick:(NSTimer *)timer {
-    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"] || self.publicationTickPending) return;
+    if (!FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier) || self.publicationTickPending) return;
     WKWebView *view = [self webView];
     if (!view) return;
     self.publicationTickPending = YES;
@@ -137,7 +138,7 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
 }
 - (void)refresh:(NSTimer *)timer {
     [self install];
-    if ([NSBundle.mainBundle.bundleIdentifier hasPrefix:@"com.entropia.flow.macdev.overlay."]) {
+    if (FlowIsOverlayBundle(NSBundle.mainBundle.bundleIdentifier)) {
         for (NSWindow *window in NSApp.windows) {
             if (findWebView(window.contentView) && window.title.length) {
                 NSMenuItem *applicationMenu = NSApp.mainMenu.itemArray.firstObject;
@@ -148,7 +149,7 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
     }
     WKWebView *view = [self webView];
     if (!view) { for (NSMenuItem *item in self.commands) item.enabled = NO; return; }
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"] && self.notificationView != view) {
+    if (FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier) && self.notificationView != view) {
         [view.configuration.userContentController addScriptMessageHandler:self name:@"flowNotifications"];
         self.notificationView = view;
         @try { UNUserNotificationCenter.currentNotificationCenter.delegate = self; } @catch (NSException *exception) { /* Report failure when a notification is requested. */ }
@@ -195,7 +196,7 @@ __attribute__((constructor)) static void flowMenuStart(void) {
         Method terminate = class_getInstanceMethod([NSApplication class], @selector(terminate:));
         class_replaceMethod([NSApplication class], @selector(terminate:), (IMP)flowTerminate, method_getTypeEncoding(terminate));
         [NSTimer scheduledTimerWithTimeInterval:0.5 target:flowController selector:@selector(refresh:) userInfo:nil repeats:YES];
-        if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"]) {
+        if (FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier)) {
             // Background timer delivery is required for stream publication, but
             // the activity still permits the machine to sleep while idle.
             static id publicationActivity;

@@ -4,7 +4,7 @@ import { restoreCopy } from '../../chrome-extension/src/stream/compactCopy';
 
 /** Actions are available to every layout through data-stream-action. */
 export type LayoutManagementAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean };
-const supported = new Set(['module-save', 'module-delete', 'conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-settings', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-specification', 'layout-author', 'copy']);
+const supported = new Set(['account-sign-in', 'module-save', 'module-delete', 'conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-settings', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-specification', 'layout-author', 'copy']);
 export function layoutSettingChange(field: string, value: string): Record<string, string | string[]> {
     if (!['name', 'description', 'purpose', 'roles', 'dependencies', 'resizeMode'].includes(field)) throw new Error('Invalid layout setting.');
     if (field === 'name' && !value.trim()) throw new Error('Name cannot be empty.');
@@ -26,6 +26,7 @@ export interface LayoutManagementApi {
     download(name: string, json: string): Promise<void>;
     copy(value: string): Promise<void>;
     close(): Promise<void>;
+    signIn(): Promise<void>;
     getState(key: string): unknown;
     setState(key: string, value: string): Promise<void>;
     isActive(): boolean;
@@ -67,6 +68,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
                 return;
             }
             api.setBusy(true);
+            if (action.type === 'account-sign-in') { await api.signIn(); return; }
             if (action.type === 'copy') { await api.copy(await restoreCopy(action.value ?? '', action.unit === 'gzip')); if (action.closeOnSuccess && api.isActive()) await api.close(); return; }
             if (action.type === 'conversation-select') { await api.selectConversation(action.value ?? action.name); return; }
             if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input, timing: { requestId: crypto.randomUUID(), submittedAt: Date.now() } }); return; }

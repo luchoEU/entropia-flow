@@ -1,3 +1,5 @@
+import refinedFixture from '../../chrome-extension/src/stream/fixtures/refined-calculator.fixture.json';
+import { exportToSavedLayout } from '../../chrome-extension/src/stream/data.convert';
 import { describe, expect, it } from 'bun:test';
 import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, paletteNotice, styleClientLayout, themeCss, themedSpecification, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
 import { OverlayDesignSystems } from './overlayDesignSystems';
@@ -62,7 +64,7 @@ describe('client layout design system', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined'];
+        const layout = exportToSavedLayout(refinedFixture as any);
         const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
         const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups: {} }).map(item => [item.name, item.value]));
         const dom = new JSDOM(require('../../chrome-extension/node_modules/mustache').render(layout.htmlTemplate!, data));
@@ -93,12 +95,12 @@ describe('client layout design system', () => {
         custom.css += '\n.flow-button-label{letter-spacing:3px}';
         state.systems[custom.id] = custom;
         state.selectedId = custom.id;
-        state.layoutPalettes['entropiaflow.refined'] = 'light';
-        const layout = { ...createInitialStreamState().layouts['entropiaflow.refined'], backgroundType: 0 };
+        state.layoutPalettes['entropiaflow.history'] = 'light';
+        const layout = { ...exportToSavedLayout(refinedFixture as any), backgroundType: 0 };
         // ============================================================================
         // ACT
         // ============================================================================
-        const themed = styleClientLayout('entropiaflow.refined', layout, state);
+        const themed = styleClientLayout('entropiaflow.history', layout, state);
         // ============================================================================
         // ASSERT
         // ============================================================================

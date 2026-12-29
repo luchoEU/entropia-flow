@@ -29,6 +29,16 @@ Quick-reference index of all documentation files in the project.
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
 | [spec/mining-map-layout.md](spec/mining-map-layout.md) | Miner radar recognition and local Calypso map layout |
+| [win-client-app/src/newOverlay.ts](win-client-app/src/newOverlay.ts) | Opens a new overlay with the layout menu |
+| [win-client-app/src/newOverlay.test.ts](win-client-app/src/newOverlay.test.ts) | New overlay activation coverage |
+| [win-client-app/src/spareWindow.ts](win-client-app/src/spareWindow.ts) | Hidden spare overlay for New Window and its memory rule |
+| [win-client-app/src/spareWindow.test.ts](win-client-app/src/spareWindow.test.ts) | Spare window memory, fallback, and lifetime coverage |
+| [win-client-app/src/windowsResizeGesture.ts](win-client-app/src/windowsResizeGesture.ts) | Windows overlay edge detection and resize gesture |
+| [win-client-app/src/windowsResizeGesture.test.ts](win-client-app/src/windowsResizeGesture.test.ts) | Windows resize gesture coverage |
+| [win-client-app/relay/resize_frame.go](win-client-app/relay/resize_frame.go) | Overlay size and position for an edge drag |
+| [win-client-app/relay/resize_drag_windows.go](win-client-app/relay/resize_drag_windows.go) | Resizes a Windows overlay while the button is held |
+| [win-client-app/relay/resize_drag_nonwindows.go](win-client-app/relay/resize_drag_nonwindows.go) | Resize stub for other platforms |
+| [win-client-app/relay/resize_test.go](win-client-app/relay/resize_test.go) | Edge resize size calculation coverage |
 | [win-client-app/src/miningMap.ts](win-client-app/src/miningMap.ts) | Miner map layout, tile navigation, and game-data selection |
 | [win-client-app/src/nativeSocketRecovery.ts](win-client-app/src/nativeSocketRecovery.ts) | Recovery of the main client's native API connection |
 | [win-client-app/src/nativeSocketRecovery.test.ts](win-client-app/src/nativeSocketRecovery.test.ts) | Native API disconnect and reconnect coverage |
@@ -75,7 +85,6 @@ Quick-reference index of all documentation files in the project.
 | [spec/globals-layout.md](spec/globals-layout.md) | Reference to the Globals layout specification |
 | [spec/inventory-layout.md](spec/inventory-layout.md) | Reference to the Inventory layout specification |
 | [spec/variables-layout.md](spec/variables-layout.md) | Reference to the Variables layout specification |
-| [spec/refined-layout.md](spec/refined-layout.md) | Reference to the Refined layout specification |
 | [spec/craft-blueprint-layout.md](spec/craft-blueprint-layout.md) | Reference to the Blueprint layout specification |
 | [spec/crafting-layout.md](spec/crafting-layout.md) | Reference to the Crafting layout specification |
 | [chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json) | Built-in Crafting overlay definition |
@@ -83,6 +92,15 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
 | [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Automatic construction screen OCR |
 | [win-client-app/relay/crafting_calibration.go](win-client-app/relay/crafting_calibration.go) | Construction window calibration and bounded reading |
+| [win-client-app/relay/crafting_window.go](win-client-app/relay/crafting_window.go) | Construction window bounds that exclude outside text |
+| [win-client-app/relay/crafting_window_test.go](win-client-app/relay/crafting_window_test.go) | Outside-window text rejection coverage |
+| [win-client-app/relay/crafting_overlay.go](win-client-app/relay/crafting_overlay.go) | Crafting: text and coverage rules for Entropia Flow overlays |
+| [win-client-app/relay/crafting_overlay_windows.go](win-client-app/relay/crafting_overlay_windows.go) | Own visible windows on Windows |
+| [win-client-app/relay/crafting_overlay_darwin.go](win-client-app/relay/crafting_overlay_darwin.go) | Own visible windows on macOS |
+| [win-client-app/relay/crafting_overlay_other.go](win-client-app/relay/crafting_overlay_other.go) | No window detection on other platforms |
+| [win-client-app/relay/crafting_overlay_test.go](win-client-app/relay/crafting_overlay_test.go) | Overlay-over-construction-window tests |
+| [win-client-app/src/saveExport.ts](win-client-app/src/saveExport.ts) | Save dialog for layout and design-system exports |
+| [win-client-app/src/saveExport.test.ts](win-client-app/src/saveExport.test.ts) | Export save, cancel, and failure coverage |
 | [win-client-app/relay/crafting_window_windows.go](win-client-app/relay/crafting_window_windows.go) | Windows game-window validation for crafting capture |
 | [win-client-app/relay/crafting_window_nonwindows.go](win-client-app/relay/crafting_window_nonwindows.go) | Non-Windows crafting window validation fallback |
 | [win-client-app/relay/crafting_calibration_test.go](win-client-app/relay/crafting_calibration_test.go) | Bounded crafting detection and OCR reuse coverage |
@@ -168,6 +186,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/skillScannerUi.test.ts](win-client-app/src/skillScannerUi.test.ts) | Skill scanner interface and partial-result coverage |
 | [win-client-app/src/scannerLayout.test.ts](win-client-app/src/scannerLayout.test.ts) | Scanner layout resizing and control visibility coverage |
 | [win-client-app/src/mouse.test.ts](win-client-app/src/mouse.test.ts) | Overlay control and drag interaction coverage |
+| [win-client-app/src/mouseCursor.test.ts](win-client-app/src/mouseCursor.test.ts) | Overlay drag cursor coverage |
+| [win-client-app/src/signInWindow.test.ts](win-client-app/src/signInWindow.test.ts) | Windows sign-in window ordering coverage |
 | [win-client-app/src/skillScannerCalibration.ts](win-client-app/src/skillScannerCalibration.ts) | Guided skill scanner calibration |
 | [win-client-app/src/skillScannerCalibration.test.ts](win-client-app/src/skillScannerCalibration.test.ts) | Skill scanner calibration coverage |
 | [win-client-app/src/skillScannerChannel.ts](win-client-app/src/skillScannerChannel.ts) | Authenticated skill scanner relay transport |
@@ -315,7 +335,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [win-client-app/types/neutralino-legacy.d.ts](win-client-app/types/neutralino-legacy.d.ts) | Neutralino global API declarations used by the client TypeScript build |
 | [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |
-| [spec/client-releases.md](spec/client-releases.md) | Public Windows client downloads on GitHub releases and the release update manifest |
+| [spec/client-spare-window.md](spec/client-spare-window.md) | Preloaded overlay window for faster New Window, limited by available memory |
+| [spec/client-releases.md](spec/client-releases.md) | Public client downloads for Windows and macOS on GitHub releases, and the Windows update manifest |
 | [win-client-app/script/build-server.js](win-client-app/script/build-server.js) | Identified remote build queue and shared-folder protocol |
 | [win-client-app/script/build-server-core.js](win-client-app/script/build-server-core.js) | Build lifecycle and cancellation coordination |
 | [win-client-app/script/build-server.test.js](win-client-app/script/build-server.test.js) | Build cancellation and process isolation tests |
@@ -326,6 +347,12 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/build-worker.js](win-client-app/script/build-worker.js) | Isolated Windows package worker |
 | [win-client-app/script/build-relays.js](win-client-app/script/build-relays.js) | Explicit x64 and ARM64 relay builds |
 | [win-client-app/script/build-worker.test.js](win-client-app/script/build-worker.test.js) | Snapshot worker isolation test |
+| [win-client-app/script/mac-build.js](win-client-app/script/mac-build.js) | Shared macOS runtime build for development and release |
+| [win-client-app/script/mac-bundle.h](win-client-app/script/mac-bundle.h) | macOS bundle identifiers accepted by the native window code |
+| [win-client-app/script/mac-release.js](win-client-app/script/mac-release.js) | Public macOS app and ZIP build |
+| [win-client-app/script/mac-release-launcher.c](win-client-app/script/mac-release-launcher.c) | Executable of the public macOS app |
+| [win-client-app/script/mac-release-start.js](win-client-app/script/mac-release-start.js) | First-launch installation and startup of the public macOS app |
+| [win-client-app/script/mac-release-start.test.js](win-client-app/script/mac-release-start.test.js) | macOS release installation coverage |
 | [win-client-app/script/release-manifest.js](win-client-app/script/release-manifest.js) | Public update manifest for published GitHub releases |
 | [win-client-app/script/release-manifest.test.js](win-client-app/script/release-manifest.test.js) | Release manifest validation coverage |
 | [win-client-app/script/snapshot.js](win-client-app/script/snapshot.js) | Isolated build source snapshot creation |
@@ -366,7 +393,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/collector-history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/collector-history.entropiaflow.layout.json) | Built-in inventory history overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and legacy specification |
-| [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator layout source and calculations |
+| [chrome-extension/src/stream/fixtures/refined-calculator.fixture.json](chrome-extension/src/stream/fixtures/refined-calculator.fixture.json) | Refined calculator definition for tests of its supporting behavior; not shipped |
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
 | [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
 | [chrome-extension/src/stream/layoutOverview.ts](chrome-extension/src/stream/layoutOverview.ts) | Generated, sandboxed layout overview |
@@ -459,6 +486,9 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/resourceUpdater.test.ts](win-client-app/src/resourceUpdater.test.ts) | Resource download and replacement failure coverage |
 | [win-client-app/src/updateProgressView.ts](win-client-app/src/updateProgressView.ts) | Windows-style update progress presentation |
 | [win-client-app/src/updateProgressView.test.ts](win-client-app/src/updateProgressView.test.ts) | Update progress control and accessible status coverage |
+| [win-client-app/src/layoutImport.test.ts](win-client-app/src/layoutImport.test.ts) | Layout import replacement and rejection coverage |
+| [win-client-app/src/originalSize.ts](win-client-app/src/originalSize.ts) | Original layout size and double-click size toggle |
+| [win-client-app/src/originalSize.test.ts](win-client-app/src/originalSize.test.ts) | Original size measurement and toggle coverage |
 | [win-client-app/src/windowSizePreference.ts](win-client-app/src/windowSizePreference.ts) | Overlay user-resize preference tracking |
 | [win-client-app/src/windowSizePreference.test.ts](win-client-app/src/windowSizePreference.test.ts) | Overlay resize, minimization, and restoration coverage |
 | [win-client-app/src/accountRefreshCountdown.ts](win-client-app/src/accountRefreshCountdown.ts) | Deadline-based standalone status presentation for layouts and settings |

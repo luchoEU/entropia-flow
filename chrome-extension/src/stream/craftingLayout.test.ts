@@ -292,8 +292,8 @@ describe('Crafting layout', () => {
         // ASSERT
         // ============================================================================
         expect(values).toMatchObject({ craftingValid: true, craftingDelta: '0.00', craftingError: '' })
-        expect(pending).toMatchObject({ craftingValid: false, craftingError: '' })
-        expect(markup).toMatchObject({ craftingValid: false, craftingError: '' })
+        expect(pending).toMatchObject({ craftingValid: false, craftingError: expect.stringMatching(/\S/) })
+        expect(markup).toMatchObject({ craftingValid: false, craftingError: expect.stringMatching(/\S/) })
     })
     it('shows action errors in a tooltip without displaying diagnostic locations', () => {
         // ============================================================================
@@ -366,5 +366,66 @@ describe('Crafting layout', () => {
         expect(values.craftingValid).toBe(false)
         expect(values.craftingError).toContain('Reset the session')
         expect(html).toContain('data-click="flowSetLast"')
+    })
+    it('always says why the delta is unavailable, in white', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const inventory = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 } }
+        const calculate = (clicks: unknown[], extra: object = {}, craftingValuation = 'tt') => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { craftingSession: { selected: 'Widget', clicks }, ...inventory, craftingValuation, ...extra }).map(entry => [entry.name, entry.value]))
+        const click = { id: '20', costTT: 1, costMarkup: 1, loot: 2, lootMarkupParts: [2], outcome: 'near' }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const reasons = [
+            calculate([click], { currentInventory: {}, inventoryChanges: { available: false } }),
+            calculate([{ ...click, costTT: null }]),
+            calculate([{ ...click, loot: null }]),
+            calculate([{ ...click, lootMarkupParts: undefined }], {}, 'markup'),
+            calculate([{ id: 'screen:1', screenNumber: 1, screenObservedAt: 30, outcome: 'failed', loot: 0 }]),
+            calculate([{ ...click, id: 'not-a-time' }])
+        ].map(result => result.craftingError)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(reasons).toEqual([
+            'Inventory data is unavailable. Log in and refresh inventory.',
+            'Some click costs are missing. Refresh inventory.',
+            'Some loot values are missing. Reset the session.',
+            'Some loot markup values are missing. Switch to TT or reset the session.',
+            'Refresh inventory to include the latest failed click.',
+            'Some clicks could not be identified. Reset the session.'
+        ])
+        expect(layout.cssTemplate).toContain('.delta .blueprint-name, .unavailable .blueprint-name { color: white; }')
+        expect(layout.cssTemplate).toMatch(/\.unavailable \{[^}]*[ ;]color: white;/)
+    })
+    it('counts a screen-only failure at the current recipe cost until a snapshot includes it', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const failure = { id: 'screen:1', screenNumber: 1, screenObservedAt: 30, blueprint: 'Widget', costTT: null, costMarkup: null, outcome: 'failed', loot: 0 }
+        const session = { selected: 'Widget', currentCostTT: 1.5, currentCostMarkup: 2, clicks: [failure] }
+        const context = { craftingSession: session, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 5, deltaWithMarkup: 7 } }
+        const calculate = (input: object, craftingValuation = 'tt') => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...context, ...input, craftingValuation }).map(entry => [entry.name, entry.value]))
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const tt = calculate({})
+        const markup = calculate({}, 'markup')
+        const included = calculate({ currentInventory: { snapshotTime: 40 } })
+        const unknownCost = calculate({ craftingSession: { ...session, currentCostTT: null } })
+        const otherBlueprint = calculate({ craftingSession: { ...session, selected: 'Other' } })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([tt.craftingDelta, markup.craftingDelta, included.craftingDelta]).toEqual(['3.50', '5.00', '5.00'])
+        expect([unknownCost.craftingValid, otherBlueprint.craftingValid]).toEqual([false, false])
+        expect(unknownCost.craftingError).toBe('Refresh inventory to include the latest failed click.')
     })
 })

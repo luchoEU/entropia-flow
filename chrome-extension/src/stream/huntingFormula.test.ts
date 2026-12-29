@@ -9,7 +9,7 @@ import { bindLayoutClick } from './layoutClick'
 const executeLayoutJavaScript = (source: string, context: any) => executeRawLayoutJavaScript(source, { huntingSessionDPPSnapshot: 'previous', ...context })
 
 describe('hunting history aggregation', () => {
-    it('estimates costs since the last kill strictly before the snapshot', () => {
+    it('estimates costs only from activity after the snapshot', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -22,7 +22,7 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result.deltaNow).toBe('-13.00')
+        expect(result.deltaNow).toBe('-11.00')
     })
     it('calculates DPP through the inventory snapshot and updates it on refresh', () => {
         // ============================================================================
@@ -43,7 +43,7 @@ describe('hunting history aggregation', () => {
         expect(before.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
         expect(after.dpp).toBe('2.80')
     })
-    it('calculates DPP from total damage through the last kill included in the snapshot', () => {
+    it('calculates snapshot DPP from total damage through the snapshot', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -58,7 +58,7 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(atSnapshot.snapshotDPP).toBe('2.00')
+        expect(atSnapshot.snapshotDPP).toBe('6.00')
         expect(atSnapshot.dpp).toBe('2.80')
         expect(noKill.dpp).toBe('2.80')
     })
@@ -144,7 +144,7 @@ describe('hunting history aggregation', () => {
             inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -2 },
             inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '120', unit: '%' } } },
             gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 5, items: [{ name: 'Oil', value: 10, quantity: 10 }] }, { time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] },
-            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } },
+            gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } },
         }
         // ============================================================================
         // ACT
@@ -169,7 +169,7 @@ describe('hunting history aggregation', () => {
             inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 },
             inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '1', unit: '+' } } },
             gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] },
-            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } },
+            gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } },
         }
         const calculate = (extra: object = {}) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, { ...context, ...extra }).map(entry => [entry.name, entry.value]))
         // ============================================================================

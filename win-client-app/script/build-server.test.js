@@ -179,3 +179,29 @@ test('a late cancellation reports publication in progress without cancelling ano
     finish(); await until(() => controller.status('first') === 'SUCCESS');
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('records why publication failed in the console and build log', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-publish-error-test-'));
+    const id = '22222222-2222-2222-2222-222222222222';
+    const dir = path.join(root, '.build-jobs', id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'request.json'), '{}');
+    const lines = [];
+    const child = new EventEmitter();
+    const server = new BuildServer(root, { start: () => child, report: message => lines.push(message), publish: async () => { throw new Error('share is locked'); } });
+    await server.poll();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    child.emit('close', 0);
+    await new Promise(resolve => setImmediate(resolve));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    assert.ok(lines.some(line => line.includes(id) && line.includes('share is locked')));
+    assert.match(fs.readFileSync(path.join(dir, 'build.log'), 'utf8'), /Publication failed: Error: share is locked/);
+    fs.rmSync(root, { recursive: true, force: true });
+});

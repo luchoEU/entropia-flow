@@ -27,6 +27,44 @@ let _suppressRestore = false;
 let _handledPointerClick = false;
 let _onMoveFinished: (() => void) | undefined;
 
+const CURSOR_ATTRIBUTE = 'data-flow-drag-cursor';
+
+// Overrides the cursors of the hovered content only while pressing it would move the overlay.
+function installDragCursorStyle() {
+    const style = document.createElement('style');
+    style.textContent = ['move', 'grab', 'grabbing']
+        .map(cursor => `html[${CURSOR_ATTRIBUTE}="${cursor}"], html[${CURSOR_ATTRIBUTE}="${cursor}"] * { cursor: ${cursor} !important; }`)
+        .join('\n');
+    (document.head || document.documentElement).appendChild(style);
+}
+
+function setDragCursor(visible: boolean) {
+    if (!visible) { document.documentElement.removeAttribute(CURSOR_ATTRIBUTE); return; }
+    const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    document.documentElement.setAttribute(CURSOR_ATTRIBUTE, !mac ? 'move' : _isDragging ? 'grabbing' : 'grab');
+}
+
+function isMinimizedIcon(hoverArea: HTMLElement, target: Element | null): boolean {
+    return hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
+}
+
+// Whether pressing here moves the overlay.
+function canDragFrom(e: PointerEvent, hoverArea: HTMLElement, target: Element | null): boolean {
+    if (isMinimizedIcon(hoverArea, target)) return true;
+    const hasDragHandle = !!hoverArea.querySelector('[data-flow-drag-handle]');
+    const dragHandle = !!target?.closest?.('[data-flow-drag-handle]');
+    const selectableText = !dragHandle && Array.from(target?.childNodes || []).some(node => node.nodeType === 3 && !!node.textContent?.trim()) && window.getComputedStyle(target!).userSelect !== 'none';
+    return !(isInEdgeMargin(e) || (hasDragHandle && !dragHandle) || target?.closest?.(INTERACTIVE_TARGET) || selectableText || isScrollbarGutter(e, target));
+}
+
+// Controls and selectable text keep their own double-click behavior.
+function isContentDoubleClick(e: MouseEvent, hoverArea: HTMLElement, target: Element | null): boolean {
+    const press = e as PointerEvent;
+    if (!target || !hoverArea.contains(target) || hoverArea.classList.contains('entropia-flow-client-minimized')) return false;
+    const selectableText = Array.from(target.childNodes).some(node => node.nodeType === 3 && !!node.textContent?.trim()) && window.getComputedStyle(target).userSelect !== 'none';
+    return !(e.button !== 0 || isInEdgeMargin(press) || target.closest(`${INTERACTIVE_TARGET}, [data-column-resize]`) || selectableText || isScrollbarGutter(press, target));
+}
+
 function saveFinishedMove() {
     setTimeout(() => { void keepWindowOnScreen().then(() => _onMoveFinished?.()).catch(error => console.warn('Could not finish moving overlay', error)); }, 50);
 }
@@ -95,6 +133,7 @@ function cancelActiveDrag() {
     }
     _isDragging = false;
     _capturedPointerId = null;
+    setDragCursor(false);
     setOverlayDragging(false);
     runPendingReset();
     saveFinishedMove();
@@ -114,9 +153,17 @@ function cancelDrag() {
 }
 
 const Mouse = {
-    init: (onMoveFinished?: () => void) => {
+    init: (onMoveFinished?: () => void, onContentDoubleClick?: () => void) => {
         _onMoveFinished = onMoveFinished;
         const hoverArea = document.getElementById(HOVER_AREA_ID);
+        installDragCursorStyle();
+
+        // Column resize handles stop their pointerdown before it reaches the hover area.
+        const updateDragCursor = (e: PointerEvent) => {
+            const target = e.target as Element | null;
+            setDragCursor(_isDragging || (!!hoverArea && !!target && hoverArea.contains(target)
+                && !target.closest?.('[data-column-resize]') && canDragFrom(e, hoverArea, target)));
+        };
 
         // Registered BEFORE setDraggableRegion so this listener is invoked
         // ahead of Neutralino's sibling pointerdown listener on the same
@@ -150,7 +197,7 @@ const Mouse = {
             if (e.button !== 0) return;
             _handledPointerClick = false;
             const target = e.target as Element | null;
-            const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
+            const minimizedIcon = isMinimizedIcon(hoverArea, target);
             _suppressRestore = false;
             _minimizedStart = minimizedIcon ? { x: e.screenX, y: e.screenY } : undefined;
             if (minimizedIcon) {
@@ -160,15 +207,13 @@ const Mouse = {
                 e.stopImmediatePropagation();
                 return;
             }
-            const hasDragHandle = !!hoverArea.querySelector('[data-flow-drag-handle]');
-            const dragHandle = !!target?.closest?.('[data-flow-drag-handle]');
-            const selectableText = !dragHandle && Array.from(target?.childNodes || []).some(node => node.nodeType === 3 && !!node.textContent?.trim()) && window.getComputedStyle(target!).userSelect !== 'none';
-            if (isInEdgeMargin(e) || (hasDragHandle && !dragHandle) || (!minimizedIcon && (target?.closest?.(INTERACTIVE_TARGET) || selectableText)) || isScrollbarGutter(e, target)) {
+            if (!canDragFrom(e, hoverArea, target)) {
                 e.stopImmediatePropagation();
                 return;
             }
             _isDragging = true;
             _capturedPointerId = e.pointerId;
+            setDragCursor(true);
             setOverlayDragging(true);
         });
 
@@ -178,6 +223,7 @@ const Mouse = {
             if (_minimizedStart && !_isDragging && Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4) {
                 _suppressRestore = true;
                 _isDragging = true;
+                setDragCursor(true);
                 setOverlayDragging(true);
                 const beginDrag = (Neutralino.window as typeof Neutralino.window & { beginDrag(x: number, y: number): Promise<unknown> }).beginDrag;
                 void beginDrag(e.screenX, e.screenY).catch(error => console.warn('Could not move minimized overlay', error)).finally(() => {
@@ -185,7 +231,7 @@ const Mouse = {
                 });
                 return;
             }
-            if (!_isDragging) return;
+            if (!_isDragging) { updateDragCursor(e); return; }
             if (_minimizedStart && Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4) _suppressRestore = true;
             if (isInEdgeMargin(e)) {
                 cancelActiveDrag();
@@ -196,6 +242,7 @@ const Mouse = {
             if (!_isDragging) return;
             _isDragging = false;
             _capturedPointerId = null;
+            setDragCursor(false);
             setOverlayDragging(false);
             runPendingReset();
             saveFinishedMove();
@@ -209,6 +256,7 @@ const Mouse = {
                 _handledPointerClick = true;
             }
             endDrag();
+            updateDragCursor(e);
         });
         document.addEventListener('pointercancel', () => {
             if (_minimizedStart) _handledPointerClick = true;
@@ -218,8 +266,9 @@ const Mouse = {
         });
 
         // Defense-in-depth: manual recovery if a drag ever wedges.
-        document.addEventListener('dblclick', () => {
+        document.addEventListener('dblclick', event => {
             cancelDrag();
+            if (hoverArea && isContentDoubleClick(event, hoverArea, event.target as Element | null)) onContentDoubleClick?.();
         });
         document.addEventListener('contextmenu', () => {
             cancelDrag();

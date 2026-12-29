@@ -20,7 +20,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WINDOW, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openNewWindow, stopSpareWindow, openLayoutDiffWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -31,6 +31,7 @@ import { createDesignGenerator } from './standaloneDesignGemini';
 import { createLayoutGenerator, answerLayoutQuestion } from './standaloneLayoutGemini';
 import { clientDataPaths } from './clientDataPaths';
 import { StandaloneRuntimeGate, StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic } from './standaloneStreamRuntime';
+import { openNewOverlay } from './newOverlay';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
 import { dispatchMacMenuCommand, macSession, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
@@ -1098,16 +1099,10 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                         if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) await Neutralino.storage.setData(editorOpenResultKey(message.payload.requestId), JSON.stringify({ ok: true }));
                         break;
                     case "menu":
-                        if (waitingForIdentify) {
-                            console.log('Waiting for identify, skipping menu');
-                            return;
-                        }
-                        waitingForIdentify = true;
-                        openGameWindow();
+                        void openNewOverlay('menu', () => openNewWindow());
                         break;
                     case 'identify':
                         void identifyWindow(message.payload.pid, typeof message.payload.launchId === 'string' ? message.payload.launchId : undefined).catch(error => console.error('Could not initialize overlay', error));
-                        waitingForIdentify = false;
                         break;
                     case 'overlay-focused':
                         if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) overlayFocused(message.payload.pid);
@@ -1211,7 +1206,6 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
             }
 }
 
-let waitingForIdentify = false;
 const voiceRequestOrder = new VoiceRequestOrder();
 const _windowDispatch = new WindowDispatchQueue();
 const roleSwitchDispatcher = new RoleSwitchDispatcher();
@@ -1374,6 +1368,7 @@ const Socket = {
         const exitStage = (stage: string) => { void Neutralino.debug.log(`Main shutdown stage: ${stage}`).catch(() => {}); };
         exitStage('started');
         standaloneRuntimeGate.fail();
+        await stopSpareWindow();
         await snapshotOverlayWindows();
         exitStage('overlay-snapshot-complete');
         stopLayoutTiming();

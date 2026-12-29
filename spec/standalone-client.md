@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.9.0 | **Last modified:** 2026-12-25
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.10.0 | **Last modified:** 2026-12-29
 
 ## Purpose and scope
 
@@ -32,7 +32,7 @@ Standalone supports inventory, balance, game logs, and overlays. The extension a
 
 1. The user launches the Windows client, selects standalone mode, and opens the client interface from the application or tray.
 2. The interface shows account connection status and offers **Sign in** when needed.
-3. Sign in opens the Entropia account site in an embedded window. The user completes the site's own authentication, including any additional verification it requests.
+3. Sign in opens the Entropia account site in an embedded window. The window stays always on top until it closes, so overlays do not cover it, wherever sign-in was started. The user completes the site's own authentication, including any additional verification it requests.
 4. After successful authentication, the app closes the visible login window and starts inventory monitoring. Stream layouts continue to work while the app runs in the background.
 5. On expiry or invalidation, monitoring pauses, the last successful inventory remains visible with its timestamp, and the interface offers **Sign in** again. A failed or empty response must not replace valid inventory with a fabricated empty inventory.
 
@@ -64,6 +64,7 @@ On macOS, Settings runs with the native close handling needed to avoid Neutralin
 - The bundled Layout Chooser is a standard read-only layout. Users can clone it and edit, export, or delete their copies. Settings can select a compatible bundled or copied chooser.
 - Expose layout catalog, roles, favorites, and overlay groups as ordinary stream variables. Implement chooser presentation, filtering, and interaction in its layout definition using standard layout mechanisms. Provide general layout actions for selecting a layout, opening its Definition, and switching overlay groups; do not require chooser-specific rendering or action injection. Refresh and resize it using the standard layout renderer and declared resize mode.
 - Apply initial, restored, and user-selected window sizing consistently to every layout. Reflow layouts open with a usable viewport and retain their normal scrolling and user-resize behavior.
+- The layout menu shows a **Sign In** button next to **Manage layouts** when the tray offers **Sign in**, under the same availability rules, and starts the same sign-in flow. The filter, role buttons, and layout list show and work as usual alongside it. It appears and disappears as the account state changes, without reopening the menu. Expose the availability and the action through ordinary stream variables and a general layout action. Verify signed-out, expired, signing-in, signed-in, and extension-connected states on macOS and Windows.
 - Any layout can invoke a general action to open another layout, including in the current overlay or a new overlay. The action initializes or restores the target's state and geometry using the normal overlay rules; this behavior does not depend on the calling layout being a chooser.
 - Each layout definition has an explicit purpose: **Normal**, **Layout Chooser**, **Customization chat**, or **Layout Definition**. This is separate from a layout's activity roles and editability. The bundled Layout Chooser, Customization chat, and Layout Definition have their respective purposes, including existing installations with missing purpose metadata. Assign missing purpose metadata to these surviving built-ins without replacing their content or recreating deleted layouts. The Definition lets the user set the purpose on an editable layout. Preserve it through cloning, export, import, and restart; other definitions without a purpose are Normal. Settings offers layouts with the matching explicit purpose for each of its three selectors, without inferring purpose from HTML or data sources.
 - Settings lists matching chooser layouts as `name - author` and persists the selection. If the selected chooser is unavailable, automatically select another matching layout when available and report the change. If no chooser is available, report that state without claiming one opened or silently recreating it.
@@ -97,7 +98,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 | Hunter | Follow hunting activity, skills, and loot. | Hunting, Hunter Items, Loot, Globals, Skills. |
 | Miner | Follow radar location and coordinates and view the local Calypso map on Windows and macOS. | [Mining Map](mining-map-layout.md). |
 | Pilot | Follow pilot activity and skills. | Skills, Received Damage. |
-| Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade, Refined Calculator. |
+| Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade. |
 | Collector | Inspect inventory and its history. | Inventory, History. |
 | Fisher | Support fishing activity. | Layouts assigned to the fishing role. |
 | Crafter | Support crafting activity. | Layouts assigned to the crafter role. |
@@ -202,7 +203,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - **Dialogs:** Retain Windows-style About and update decisions. Settings and update progress use Windows-style presentation; progress uses system colors, Segoe UI, and the browser's platform progress control inside the existing Neutralino window. The update window identifies itself in its title bar and presents progress and status without repeating the title in its content. Keep the window compact and status text readable. After a failed update, its close button closes the progress window and leaves the main client running. Test sizing and closing after failure. Other dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the OS picker.
 - **Update checks:** Follow [client releases](client-releases.md#update-checks) for addresses, intervals, and prompts. Treat a missing update lock as unlocked and suppress duplicate installations.
 - **Feedback and accessibility:** Show loading or switching progress, actionable errors, and retry where appropriate. Disable unavailable actions during login, refresh, or mode switching and explain non-obvious reasons. Mark unavailable or stale inventory snapshots instead of presenting them as empty or current. Use existing Settings and overlay styles, labeled controls, keyboard navigation, and visible focus states.
-- **Standalone:** Use the client interface and layouts without a separate dashboard. Fresh installations include default layouts. Support transfer of individual layouts by export/import; automatic migration and a layout server are outside scope.
+- **Standalone:** Use the client interface and layouts without a separate dashboard. Fresh installations include default layouts. Support transfer of individual layouts by export/import; automatic migration and a layout server are outside scope. Every layout or design-system export opens the system's save dialog with a suggested `.json` file name and writes the chosen file. Cancelling writes nothing, a failed write shows an error, and the exported content is never shown in the window instead.
 - **Stream actions:** Operate on the active mode's data; provide clear feedback for unavailable or failed actions without implying success.
 
 ## Account session and background operation

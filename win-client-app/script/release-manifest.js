@@ -20,7 +20,8 @@ async function writeReleaseManifest(client, download = fetch) {
     const x64 = `EntropiaFlowClient_v${version}-x64.zip`;
     const arm64 = `EntropiaFlowClient_v${version}-arm64.zip`;
     const resources = `resources_v${version}.neu`;
-    for (const name of [x64, arm64, resources]) {
+    const mac = `EntropiaFlowClient_v${version}-mac-arm64.zip`;
+    for (const name of [x64, arm64, resources, mac]) {
         const local = fs.readFileSync(path.join(client, 'dist', name));
         const response = await download(`${base}/${name}`);
         if (!response.ok) throw new Error(`Cannot download ${name} (HTTP ${response.status}). Is the release published?`);

@@ -7,6 +7,7 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, type DesignState } from './overlayDesignSystems';
 import { sendMessageToMain } from './messages';
 import { readClientSettings, withInspectorEnabled } from './clientSettings';
+import { saveJsonExport } from './saveExport';
 
 initMacMenu(false);
 Neutralino.init();
@@ -91,7 +92,7 @@ function populate(state: DesignState, layouts: Record<string, { name: string }>)
         const row = document.createElement('div'); row.className = 'system-row flow-panel';
         const name = document.createElement('strong'); name.textContent = `${system.name}${state.selectedId === system.id ? ' (selected)' : ''}${system.readonly ? ' · built-in' : ''}`; row.append(name);
         row.append(button('View', () => { activeId = system.id; lastList = ''; }), button('Use', () => send('select-design-system', { id: system.id })), button('Clone', async () => { const id = crypto.randomUUID(); pendingActiveId = id; await send('clone-design-system', { sourceId: system.id, id, name: `${system.name} copy` }); }), button('Export', async () => {
-            const blob = new Blob([await manager.export(system.id)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${system.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await saveJsonExport(`${system.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`, await manager.export(system.id));
         }));
         if (!system.readonly) row.append(button('Delete', async () => {
             if (activeId === system.id) activeId = DEFAULT_SYSTEM_ID;

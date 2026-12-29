@@ -22,10 +22,12 @@ import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserCon
 import { initialReflowViewport, type ViewportSize } from './windowSizePreference';
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_WINDOW } from "./const";
+import { SPARE_RELEASE_TITLE } from "./spareWindow";
 import { WindowData } from "./windows";
 import { UNAVAILABLE_LAYOUT_ID, WAITING_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, LayoutTargetTracker, resolveAvailableLayout, resolveChooserLayout, isChooserDefinition, isRoleIndependentBuiltin, replaceRemoteLayouts, nextLayoutCycle } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
+import { originalContentSize, toggleOriginalSize } from './originalSize';
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
 import { deferLayoutSizing, nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from './layoutTiming';
@@ -45,6 +47,7 @@ import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
 import { setupLiveVoice } from './liveVoiceControl';
 import { mountPromoteLayoutSource } from './promoteLayoutSource';
+import { saveJsonExport } from './saveExport';
 
 /// Menu ///
 
@@ -174,9 +177,10 @@ const layoutActions = createLayoutManagementActions({
     uuid: () => crypto.randomUUID(),
     loadLayout: async id => _lastData.layouts[id],
     exportLayout: async id => (await managementStorage()).exportLayout(id),
-    download: async (name, json) => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
+    download: (name, json) => saveJsonExport(name, json),
     copy: value => Neutralino.clipboard.writeText(value),
     close: () => closeOverlay(true),
+    signIn: () => sendMessageToMain('account-sign-in', {}),
     getState: key => overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId)?.[key] ?? (definitionPreview?.overlayId === _overlayId && definitionPreview.layoutId === _layoutId ? definitionPreview.data[key] : undefined),
     setState: (key, value) => { if (key === 'layoutSnapshotIds') definitionPreview = undefined; return sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key, value }, 'chrome-extension'); },
     isActive: () => _layoutId === actionLayout,
@@ -213,8 +217,7 @@ const layoutActions = createLayoutManagementActions({
         if (type === 'design-export') {
             const manager = await designManager();
             const json = await manager.export(id);
-            const blob = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-            const link = document.createElement('a'); link.href = blob; link.download = `${id.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(blob), 1000);
+            await saveJsonExport(`${id.replace(/[^a-z0-9_-]+/gi, '-')}.json`, json);
             return;
         }
         if (type === 'design-view' || type === 'design-edit') return sendMessageToMain('open-design-system', { id }, 'entropia-flow-client');
@@ -655,9 +658,7 @@ function receive(delta: any, snapshot = false) {
 function nextLayout() {
     const { next: nextLayoutId } = nextLayoutCycle(_lastData, _overlayRole, _layoutId);
     if (!nextLayoutId || _availability.waiting) return;
-    const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
-    const match = /^scale\(([\d.]+)\)$/.exec(transform);
-    _nextLayoutSizing = { layoutId: nextLayoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: match ? Number(match[1]) : 1, macSelection: NL_OS === 'Darwin' };
+    _nextLayoutSizing = shownAtOriginalSize(nextLayoutId);
     _layoutId = nextLayoutId;
     render({ layoutId: nextLayoutId });
 }
@@ -755,12 +756,20 @@ function dispatchOnClick(action: string) {
 }
 
 const layoutTargetTracker = new LayoutTargetTracker(new URLSearchParams(location.search).has("launch"));
-let _nextLayoutSizing: { layoutId: string; viewport: { width: number; height: number }; scale: number; macSelection?: boolean } | undefined;
+type LayoutSizing = { layoutId: string; viewport: ViewportSize; scale: number; fit?: boolean; once?: boolean };
+let _nextLayoutSizing: LayoutSizing | undefined;
+/** Showing a layout presents it at 100%; a reflow layout keeps the viewport. */
+function shownAtOriginalSize(layoutId: string, viewport: ViewportSize = { width: window.innerWidth, height: window.innerHeight }): LayoutSizing {
+    return { layoutId, viewport: { width: viewport.width, height: viewport.height }, scale: 1, fit: true };
+}
 let _lastLayoutZoom = 1;
 let _restoredLayoutZoom: { layoutId: string; zoom: number; size: { width: number; height: number } } | undefined;
 let _lastSelectedLayoutId: string | undefined;
 let _resizeIdentity = '';
 let indicatorMode: 'scale' | 'reflow' = 'scale';
+let _overlayResizeKind: 'none' | 'free' | 'locked' = 'none';
+/** How an edge drag may change this overlay: a minimized one cannot be resized. */
+function overlayResizeKind(): 'none' | 'free' | 'locked' { return _overlayResizeKind; }
 function updateSizeIndicator(available: boolean) {
     const indicator = document.getElementById('entropia-flow-client-size-indicator');
     if (!indicator) return;
@@ -787,22 +796,6 @@ function updateLiveStatus() {
     if (message !== undefined) void render({ layoutId: _layoutId, minimized: _minimized });
 }
 let _disableRender = false
-let _openingSizeCaptured = false;
-let _openingSizeCapturePending = false;
-function captureMacOpeningSize(): void {
-    if (NL_OS !== 'Darwin' || _openingSizeCaptured || _openingSizeCapturePending) return;
-    _openingSizeCapturePending = true;
-    setTimeout(() => {
-        _openingSizeCapturePending = false;
-        if (isProgrammaticResize() || isNativeUserResize() || _availability.waiting) { captureMacOpeningSize(); return; }
-        void Neutralino.window.getSize().then(opening => {
-            if (isProgrammaticResize() || isNativeUserResize()) { captureMacOpeningSize(); return; }
-            if (!opening.width || !opening.height) return;
-            setMacOriginalSize(window, 'opening', { width: opening.width, height: opening.height });
-            _openingSizeCaptured = true;
-        }).catch(error => console.warn('Could not capture opening window size', error));
-    }, 350);
-}
 const updateOverlayTitle = createOverlayTitleUpdater(NL_OS, title => Neutralino.window.setTitle(title));
 const openingTiming = new LayoutOpeningTiming(message => Neutralino.debug.log(message), undefined, windowDiagnosticId);
 let conversationView = '';
@@ -827,6 +820,8 @@ function render(s: RenderRequest): Promise<void> {
 async function renderNow(s: RenderRequest) {
     definitionFirstContentTiming.mark(s.layoutId, 'render-start', Date.now());
     if (_disableRender) return; // for debugging
+    // A hidden window cannot be sized, so a spare draws only once it is shown.
+    if (_spare) return;
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
     if (s.layoutId !== MINING_RESOURCES_ID || s.minimized) _miningResourcesView.dispose();
     if (s.layoutId !== ANGLER_LAYOUT_ID || s.minimized) { _anglerView.dispose(); _anglerRadarView.dispose(); }
@@ -896,6 +891,8 @@ async function renderNow(s: RenderRequest) {
         _lastSelectedLayoutId = s.layoutId;
         _restoredLayoutZoom = undefined;
     }
+    // Outside macOS a scale layout shown at 100% goes back to following its content.
+    if (NL_OS !== 'Darwin' && !deferSizing && !s.minimized && _nextLayoutSizing?.fit && _nextLayoutSizing.layoutId === s.layoutId && (layout.resizeMode ?? 'scale') === 'scale') restoreUserContentSize();
     let savedUserSize = s.minimized ? undefined : getUserContentSize();
     if (!deferSizing && !s.minimized && initialReflowSize?.layoutId === s.layoutId) {
         const initialSize = initialReflowViewport(layout.resizeMode, savedUserSize, initialReflowSize.size);
@@ -908,9 +905,9 @@ async function renderNow(s: RenderRequest) {
     const previousText = timingElement?.textContent;
     const nextSizing = !deferSizing && !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
     traceRender('screen-bounds-start');
-    const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
+    const macBounds = !s.minimized && nextSizing?.fit ? await selectionScreenSize() : NL_OS === 'Darwin' && !s.minimized && ( (layout.resizeMode ?? 'scale') === 'scale' && userSize) ? await selectionScreenSize() : undefined;
     traceRender('screen-bounds-complete');
-    const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
+    const selectionBounds = nextSizing?.fit ? macBounds ?? null : undefined;
     document.documentElement.dataset.clientTimingMode = _standaloneMenu ? 'standalone' : 'connected';
     traceRender('template-render-start');
     definitionFirstContentTiming.mark(s.layoutId, 'template-start', Date.now());
@@ -931,9 +928,9 @@ async function renderNow(s: RenderRequest) {
     }
     const matchingOpen = size && pendingOverlayOpen && !pendingOverlayOpen.conversationTarget && s.layoutId === _layoutId && s.layoutId === pendingOverlayOpen.layoutId;
     const liveOpenReady = matchingOpen && liveInstanceData && definitionOpenReady(pendingOverlayOpen!.state, liveInstanceData);
-    if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
+    if (NL_OS === 'Darwin' && !deferSizing && !s.minimized) {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
-        if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
+        if (root) setMacOriginalSize(window, 'natural', originalContentSize(root, layout.resizeMode));
     }
     if (NL_OS === 'Darwin' && !s.minimized) {
         const currentSize = getUserContentSize();
@@ -961,14 +958,15 @@ async function renderNow(s: RenderRequest) {
     if (size && !deferSizing) {
         traceRender('native-size-start');
         definitionFirstContentTiming.mark(s.layoutId, 'size-start', Date.now());
-        size = await setContentSize(size, !!s.minimized, !!nextSizing || (!!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale'), nextSizing?.macSelection ? actual => {
+        size = await setContentSize(size, !!s.minimized, !!nextSizing || (!!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale'), NL_OS === 'Darwin' && nextSizing?.fit ? actual => {
             if (_layoutId !== s.layoutId || isNativeUserResize()) return;
             acceptNativeSizeChoice(actual);
             void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
         } : undefined);
         traceRender('native-size-complete');
         definitionFirstContentTiming.mark(s.layoutId, 'size-complete', Date.now());
-        if (!s.minimized) {
+        // A Windows drag is measured against the size it started from.
+        if (!s.minimized && !(NL_OS !== 'Darwin' && isNativeUserResize())) {
             _previousLayoutSize = { ...size };
             if (NL_OS === 'Darwin' && userSize && !isNativeUserResize() && (layout.resizeMode ?? 'scale') === 'scale') {
                 if (!savedUserSize || size.width !== savedUserSize.width || size.height !== savedUserSize.height) acceptNativeSizeChoice(size);
@@ -976,10 +974,12 @@ async function renderNow(s: RenderRequest) {
                 if (_storeReady && (size.width !== userSize.width || size.height !== userSize.height)) void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
             } else _previousResizeRequest = userSize && { ...userSize };
         }
-        if (NL_OS === 'Darwin' && nextSizing?.macSelection && _nextLayoutSizing === nextSizing) {
+        if (nextSizing && (nextSizing.fit || nextSizing.once) && _nextLayoutSizing === nextSizing) {
             _nextLayoutSizing = undefined;
-            acceptNativeSizeChoice(size);
-            void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
+            // Elsewhere a scale layout follows its content unless the screen limited it.
+            const scaled = !!document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform;
+            if (NL_OS === 'Darwin' || layout.resizeMode === 'reflow' || scaled) acceptNativeSizeChoice(size);
+            if (_storeReady) void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
         }
         const stream = document.getElementById('stream');
         if (stream) { stream.style.width = `${size.width}px`; stream.style.height = `${size.height}px`; }
@@ -1022,6 +1022,7 @@ async function renderNow(s: RenderRequest) {
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
     if (minimizeButton) { minimizeButton.title = s.minimized ? 'Restore' : 'Minimize'; minimizeButton.setAttribute('aria-label', minimizeButton.title); }
     indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
+    _overlayResizeKind = s.minimized ? 'none' : (layout?.resizeMode ?? 'scale') === 'scale' ? 'locked' : 'free';
     if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && s.layoutId !== UNAVAILABLE_LAYOUT_ID && s.layoutId !== WAITING_LAYOUT_ID && layout) {
         const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
         const match = /^scale\(([\d.]+)\)$/.exec(transform);
@@ -1029,7 +1030,6 @@ async function renderNow(s: RenderRequest) {
         _lastSelectedLayoutId = s.layoutId;
     }
     updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && !_availability.waiting);
-    if (!s.minimized) captureMacOpeningSize();
 
     const layoutDiv = document.getElementById('entropia-flow-client-layout');
     if (layoutDiv) layoutDiv.innerText = layout?.name ?? '';
@@ -1094,7 +1094,10 @@ let _lastActionLayoutId: string | undefined;
 /// Controller ///
 
 //const _sLastWindowId;
-let _overlayId: string = crypto.randomUUID();
+// A spare's menu data is prepared under its launch ID.
+const _spareOverlayId = typeof window !== 'undefined' && new URLSearchParams(window.location?.search ?? '').get('spare') === '1'
+    ? new URLSearchParams(window.location.search).get('launch') : null;
+let _overlayId: string = _spareOverlayId || crypto.randomUUID();
 const _desiredBackgrounds = new Map<string, number>();
 let _layoutId = UNAVAILABLE_LAYOUT_ID;
 function currentOverlayVariables(): Record<string, unknown> | undefined {
@@ -1162,9 +1165,10 @@ function streamChanged(payload: any, source?: 'direct' | 'storage') {
 let _storeIntervalId: number = 0;
 let _resizeSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let _storeReady = false;
+let _spare = typeof window !== 'undefined' && new URLSearchParams(window.location?.search ?? '').get('spare') === '1';
 let _closing = false;
 let _openingLayout = false;
-async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
+async function prepareLayoutOpening(layoutId: string): Promise<OverlayGeometry | undefined> {
     openingTiming.stage('geometry');
     const chooserPosition = await Neutralino.window.getPosition();
     const prepared = await requestOverlayGeometry<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }>('prepare-and-initialize', { layoutId, pid: Number(NL_PID), overlayId: _overlayId, chooserPosition, openingTraceId: openingTiming.traceId() });
@@ -1173,12 +1177,11 @@ async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
     const geometry = prepared?.geometry;
     if (geometry) {
         restoreUserContentSize(geometry.userSize);
-        _restoredLayoutZoom = NL_OS === 'Darwin' && geometry.layoutZoom && geometry.layoutZoom > 0
-            ? { layoutId, zoom: geometry.layoutZoom, size: geometry.userSize ?? { width: geometry.width, height: geometry.height } } : undefined;
+        _restoredLayoutZoom = undefined;
         await restoreOverlayGeometry(geometry, Neutralino.window);
         await keepWindowOnScreen(false);
     }
-    return !!geometry;
+    return geometry;
 }
 async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise<void>): Promise<void> {
     if (_closing) return;
@@ -1229,11 +1232,30 @@ const overlayWrites = new OverlayWrites(persistWindowData,
     () => Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), null!),
     () => Neutralino.storage.setData(overlayClosedKey(String(NL_PID)), '1'));
 async function storeWindowData() {
+    // A spare is not an open overlay, so it has no window record until it is used.
+    if (_spare) return;
     if (_storeIntervalId) window.clearInterval(_storeIntervalId);
     await overlayWrites.save();
     _storeReady = true;
     _storeIntervalId = window.setInterval(() => { void overlayWrites.save(); }, 40000);
 }
+/** Turn the hidden spare into an ordinary new window. */
+async function showSpareOverlay(shown: () => Promise<void>): Promise<void> {
+    _spare = false;
+    await Neutralino.window.center();
+    // The Mac window library releases the hidden application on this title.
+    await Neutralino.window.setTitle(SPARE_RELEASE_TITLE);
+    await Neutralino.window.setTitle('Entropia Flow Client');
+    await Neutralino.window.show();
+    await Neutralino.window.focus();
+    // Acknowledge as soon as the window is visible; drawing and saving follow.
+    await shown();
+    // Same order as a new window: ready to sync its role before the first draw.
+    await storeWindowData();
+    await completeEmptyOverlayInitialization();
+    await storeWindowData();
+}
+
 async function saveOverlayPosition(): Promise<void> {
     if (!_storeReady || _closing) throw new Error('Overlay is not ready to save its position.');
     await overlayWrites.save();
@@ -1262,7 +1284,7 @@ window.addEventListener('resize', () => {
         _indicatorResizeTimer = setTimeout(() => area?.classList.remove('entropia-flow-client-resizing'), 500);
     }
     if (NL_OS === 'Darwin' && isProgrammaticResize()) return;
-    if (_nextLayoutSizing && !isNativeUserResize() && (window.innerWidth !== _nextLayoutSizing.viewport.width || window.innerHeight !== _nextLayoutSizing.viewport.height)) _nextLayoutSizing = undefined;
+    if (_nextLayoutSizing && !_nextLayoutSizing.fit && !isNativeUserResize() && (window.innerWidth !== _nextLayoutSizing.viewport.width || window.innerHeight !== _nextLayoutSizing.viewport.height)) _nextLayoutSizing = undefined;
     const indicator = document.getElementById('entropia-flow-client-size-indicator');
     if (indicator && !indicator.hidden && indicatorMode === 'reflow') updateSizeIndicator(true);
     if (indicator && !indicator.hidden && indicatorMode === 'scale' && document.getElementById('entropia-flow-client-hover-area')?.classList.contains('entropia-flow-client-resizing')) {
@@ -1278,9 +1300,9 @@ window.addEventListener('resize', () => {
     }, 300);
 });
 
-function completeEmptyOverlayInitialization(): void {
+function completeEmptyOverlayInitialization(): Promise<void> {
     layoutTargetTracker.release();
-    void render({ layoutId: _layoutId, minimized: _minimized });
+    return render({ layoutId: _layoutId, minimized: _minimized });
 }
 
 async function setInitData(initData: WindowData) {
@@ -1307,7 +1329,10 @@ async function setInitData(initData: WindowData) {
     definitionFirstContentTiming.mark(initData.layoutId, 'geometry-complete', Date.now());
     openingTiming.mark('geometry-restored');
     finishGeometry(true);
-    if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) await prepareLayoutOpening(_layoutId);
+    if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) {
+        const geometry = await prepareLayoutOpening(_layoutId);
+        _nextLayoutSizing = shownAtOriginalSize(_layoutId, geometry?.userSize ?? geometry ?? initData);
+    }
     const contextReady = initializeOverlayContext(initData);
     if (definitionPreview && !_availability.waiting) await render({ layoutId: _layoutId, minimized: _minimized });
     await contextReady;
@@ -1333,29 +1358,59 @@ async function selectLayout(layoutId: string, initialize = false, timingStarted 
     if (layoutId !== _layoutId) stopGenericVoice();
     if (initialize && layoutId !== _layoutId && !layoutId.startsWith(PREFIX_LAYOUT_ID)) {
         _openingLayout = true;
-        let restored: boolean;
+        let restored: OverlayGeometry | undefined;
         try { restored = await prepareLayoutOpening(layoutId); }
         catch (error) { openingTiming.finish('failed'); await showPopupError('Could not open layout', error, 'overlay'); return; }
         finally { _openingLayout = false; }
-        _nextLayoutSizing = !restored && NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
-            ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
-            : undefined;
+        _nextLayoutSizing = shownAtOriginalSize(layoutId, restored?.userSize ?? restored);
         _layoutId = layoutId;
         openingTiming.stage('data');
         await storeWindowData();
         await render({ layoutId: _layoutId, minimized: _minimized });
         return;
     }
-    _nextLayoutSizing = NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
-        ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
-        : undefined;
+    if (layoutId !== _layoutId) _nextLayoutSizing = shownAtOriginalSize(layoutId);
     _layoutId = layoutId;
     storeWindowData();
     render({ layoutId: _layoutId, minimized: _minimized });
     } catch (error) { openingTiming.finish('failed'); throw error; }
 }
 
+let _minimizedSwitchedAt = 0;
+let _previousToggle: { layoutId: string; size: ViewportSize } | undefined;
+async function originalSize() {
+    const root = document.querySelector<HTMLElement>('#stream .layout-root');
+    const layout = _lastData.layouts[_layoutId];
+    // The click that restores a minimized overlay can be half of a double-click.
+    if (!root || !layout || _minimized || _availability.waiting || Date.now() - _minimizedSwitchedAt < 600) return undefined;
+    const layoutId = _layoutId;
+    const size = originalContentSize(root, layout.resizeMode, await selectionScreenSize());
+    return layoutId === _layoutId ? { layoutId, size, reflow: layout.resizeMode === 'reflow', natural: originalContentSize(root, layout.resizeMode) } : undefined;
+}
+function showOriginalSize(original: NonNullable<Awaited<ReturnType<typeof originalSize>>>): Promise<void> {
+    if (original.reflow) acceptNativeSizeChoice(original.size);
+    _nextLayoutSizing = shownAtOriginalSize(original.layoutId, original.size);
+    return render({ layoutId: _layoutId, minimized: _minimized });
+}
+async function restoreOriginalSize(): Promise<void> {
+    const original = await originalSize();
+    if (original) await showOriginalSize(original);
+}
+async function toggleResizeTarget(): Promise<void> {
+    const original = await originalSize();
+    if (!original) return;
+    const previous = _previousToggle?.layoutId === original.layoutId ? _previousToggle.size : undefined;
+    const toggle = toggleOriginalSize({ width: window.innerWidth, height: window.innerHeight }, original.size, previous);
+    _previousToggle = toggle.previous && { layoutId: original.layoutId, size: toggle.previous };
+    if (toggle.target === 'original') return showOriginalSize(original);
+    const size = toggle.previous!;
+    acceptNativeSizeChoice(size);
+    _nextLayoutSizing = { layoutId: original.layoutId, viewport: size, scale: original.reflow ? 1 : size.width / original.natural.width, once: true };
+    await render({ layoutId: _layoutId, minimized: _minimized });
+}
+
 function switchMinimized() {
+    _minimizedSwitchedAt = Date.now();
     _minimized = !_minimized;
     const hoverArea = document.getElementById('entropia-flow-client-hover-area');
     hoverArea?.classList.toggle('entropia-flow-client-minimized', _minimized);
@@ -1435,9 +1490,13 @@ document.addEventListener("DOMContentLoaded", async function () {
 });
 
 export {
+    restoreOriginalSize,
+    toggleResizeTarget,
+    overlayResizeKind,
     closeOverlay,
     saveOverlayPosition,
     completeEmptyOverlayInitialization,
+    showSpareOverlay,
     standaloneAccountChanged,
     updateLiveStatus,
     currentCaptureIdentity,

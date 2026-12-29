@@ -8,14 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # Version 0.2.0 - 2026-12-25
 
 ### Added
+- Add a macOS app for Apple silicon with macOS 15 or later.
 - Add a command that writes the public update manifest for GitHub releases.
 - Add an Angler layout that records game-log loot with UTC time and radar location.
 - Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
 - Save Crafting scan captures and OCR diagnostic reports locally.
+- Show a drag cursor over the areas that move an overlay.
+- Open **New Window** faster by keeping a hidden spare window when memory allows.
+- New Window shows its roles and layouts immediately when a prepared window is ready (standalone mode).
+- Double-click a layout to restore its original size.
+- Double-click a window edge on Windows to toggle between the original and previous size, as on Mac.
+- Importing a layout replaces your layout with the same name and reloads open windows.
+- Crafting ignores blueprint names outside the game's construction window, such as in overlays and tooltips.
+- Crafting ignores text in Entropia Flow's own windows, and asks to move an overlay that hides the blueprint name or results.
+- Export asks where to save the file instead of showing its content.
+- Crafting always says why the delta is unavailable, and keeps the blueprint name readable.
+- Crafting keeps a diagnostic of the latest failed scan for each different error.
+- Crafting keeps the delta visible after a failed click, using the current recipe cost until the next inventory refresh.
 
 ### Changed
 - Released clients check for updates every 15 minutes and ask before installing.
 - Rename the Crafter overlay to Blueprint and share its selection with Crafting.
+- Show a selected layout at 100% instead of keeping the previous zoom or remembered size.
 
 ### Fixed
 - Packaged clients no longer use development update settings.
@@ -23,7 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allow session reset with missing optional mining storage and show readable layout action errors.
 - Clear Mining Resources along with map drops when a session is reset.
 - Restore Hunting calculations and refresh status using shared module data.
+- Resize Windows overlays smoothly, keeping Scale layout proportions while dragging.
+- Sign in from the layout menu, next to Manage layouts.
+- Show the minimize and close overlay controls at full size.
+- Open a new window from the layout menu button on every click.
+- Remove Refined Calculator from the built-in layouts.
 - Render inline SVG layouts without assigning read-only DOM properties.
+- Keep the Windows sign-in window on top so overlays do not cover it.
+- Keep resizing Mac overlays when no screen information is available.
 
 # Version 0.2.0-dev.119 - [Unreleased]
 

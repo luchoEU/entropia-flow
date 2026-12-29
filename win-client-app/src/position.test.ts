@@ -10,6 +10,37 @@ describe('window position screen bounds', () => {
         (globalThis as any).NL_OS = originalOS;
     });
 
+    it('still resizes a Mac overlay when the stored screen list is empty data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize } = await import('./position');
+        const originalWindow = (globalThis as any).window;
+        const sizes: Array<{ width?: number; height?: number }> = [];
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).window = { innerWidth: 1160, innerHeight: 688 };
+        (globalThis as any).Neutralino = { window: {
+            getSize: async () => ({ width: 1160, height: 688 }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            setSize: async (size: { width: number; height: number }) => { sizes.push(size); (globalThis as any).window = { innerWidth: size.width, innerHeight: size.height }; },
+            move: async () => {},
+        } };
+        restoreUserContentSize(undefined);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            for (const stored of [null, {}]) screensChanged(stored as never);
+            screensChanged(null as never);
+            await setContentSize({ width: 450, height: 328 });
+            await new Promise(resolve => setTimeout(resolve, 150));
+        } finally { (globalThis as any).window = originalWindow; }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 450, height: 328 }]);
+    });
+
     it('allows a Mac overlay to cross a screen boundary during a drag', async () => {
         // ============================================================================
         // ARRANGE
@@ -162,6 +193,36 @@ describe('window content sizing', () => {
         // ASSERT
         // ============================================================================
         expect(sizes).toEqual([{ width: 500, height: 300 }, { width: 28, height: 28 }]);
+    });
+
+    it('leaves a Windows overlay alone while the user resizes it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize, nativeResizeChanged } = await import('./position');
+        const viewport = { innerWidth: 500, innerHeight: 260, addEventListener: () => {} };
+        const sizes: Array<{ width: number; height: number }> = [];
+        (globalThis as any).window = viewport;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { window: {
+            setSize: async (size: { width: number; height: number }) => { sizes.push({ ...size }); },
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            move: async () => {},
+        } };
+        restoreUserContentSize({ width: 400, height: 250 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        nativeResizeChanged(true);
+        const size = await setContentSize({ width: 480, height: 300 }, false, true);
+        const duringGesture = [...sizes];
+        restoreUserContentSize();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(duringGesture).toEqual([]);
+        expect(size).toEqual({ width: 500, height: 260 });
     });
 
     it('resizes a Mac overlay without a temporary position change', async () => {

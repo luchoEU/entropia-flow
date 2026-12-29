@@ -1,27 +1,8 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
 ## Build & Development Commands
 
-All commands run from `chrome-extension/` directory:
-
-```bash
-npm run build          # Dev build (webpack.dev.js)
-npm run build:prod     # Production build (minified, creates dist.zip)
-npm run watch          # Dev build in watch mode
-npm test               # Run all tests (Jest)
-npm test -- --watch    # Watch mode for tests
-npm test -- path/to/file.test.ts  # Run a single test file
-```
-
-### Stream (Windows Client) builds
-```bash
-npm run stream         # Production stream build
-npm run stream-dev     # Dev stream build
-```
-
-Schema generation (`build:schema`) runs automatically as a prebuild step.
+All commands run from `chrome-extension/` directory; the scripts are in `package.json`.
 
 ### Visual Testing
 
@@ -38,61 +19,11 @@ All project documentation is indexed in [DOCS.md](../DOCS.md). When adding new f
 
 ## Architecture
 
-### Chrome Extension Structure (3 entry points)
-
-Defined in `webpack.common.js`:
-
-1. **`src/view/index.tsx`** → `dist/view.js` — The popup UI (React app)
-2. **`src/background/background.ts`** → `dist/background.js` — Service worker handling Chrome messaging, inventory processing, and state management
-3. **`src/content/content-entropia-flow.ts`** → `dist/content-entropia-flow.js` — Content script injected into Entropia Universe web pages to read inventory/balance data
-
-### View Layer (React + Jotai)
-
-- **State management**: Jotai atoms in `src/view/application/atoms/` (137+ atoms, fully migrated from Redux)
-- **State definitions**: `src/view/application/state/` — TypeScript interfaces for domain state
-- **Business logic**: `src/view/application/helpers/` — Pure functions for calculations, sorting, diffing
-- **Components**: `src/view/components/` — React components organized by page/feature
-- **Routing**: React Router (HashRouter) with tabs defined in `Content.tsx`
-- **Bridges**: `src/view/components/bridges/` — Components that sync background state into Jotai atoms via Chrome messaging
-
-### Role System & Dashboards
-
-The UI has 4 roles defined in `src/view/application/state/role.ts`: **Hunter**, **Trader**, **Collector**, **Advanced**. Non-Advanced roles show a dashboard (`src/view/components/dashboard/`); Advanced shows the full tabbed interface.
-
-- `Role` enum controls which tabs are visible via `ROLE_TAB_MAP`
-- Role selector is in `Navigation.tsx` — non-Advanced roles show role pills; Advanced shows the tab bar
-- Each role has a dashboard component: `HunterDashboard.tsx`, `TraderDashboard.tsx`, `CollectorDashboard.tsx`
-- Dashboards use shared patterns: `DashboardSection` (collapsible), `dashboard-items-table`, stat boxes
-- Dashboard routing is in `Content.tsx` → `DashboardRouter`
-
 **Design principle**: All calculations and business logic must live in pure helper functions (`helpers/trader.ts`, etc.), never inline in React components. Components call helpers and render results. When adding or changing logic, design it as testable pure functions first, then write unit tests for them.
 
 ### Helpers & Testing
 
 Business logic lives in `src/view/application/helpers/` as pure functions. Tests are **co-located** (e.g., `trader.ts` → `trader.test.ts`, `inventory.ts` → `inventory.test.ts`). When adding new helper functions, add tests in the same directory.
-
-### Communication Flow
-
-Background ↔ View communication uses Chrome extension messaging (`chrome.runtime`). The `src/view/services/api/messages.ts` service handles the message client. Bridge components (`ActivityBridge`, `HistoryBridge`) receive state updates from the background and dispatch them into Jotai atoms.
-
-### Stream System
-
-Separate build target for an overlay/widget system (used with Windows game client). Has its own webpack configs (`webpack.stream.*.js`) and TypeScript config (`tsconfig.stream.json`). Entry point: `src/stream/clientEntry.ts`. Uses Snabbdom (not React) for rendering.
-
-### Shared Code
-
-`src/common/` — Types and utilities shared between view, background, and content script contexts. Key file: `src/common/state.ts` defines `ViewState`, `ViewDispatch`, and other cross-context interfaces.
-
-### Atom Persistence
-
-Some atoms persist to Chrome sync storage or localStorage. See `src/view/application/atoms/chromeStoragePersistence.ts` for the persistence utility.
-
-## Tech Stack
-
-- TypeScript, React 19, Jotai (state), React Router 7, SCSS
-- Webpack 5, ts-loader, Jest + ts-jest + jsdom
-- Stream overlay uses Snabbdom instead of React
-- CSS/SCSS modules mocked with `identity-obj-proxy` in tests
 
 ## Publication
 
