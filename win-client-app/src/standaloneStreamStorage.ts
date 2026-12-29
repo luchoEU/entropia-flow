@@ -464,7 +464,70 @@ class StandaloneStreamStorage {
     }
 
     async importLayout(id: string, content: string): Promise<void> {
-        const data = JSON.parse(content) as StreamExportLayout;
+        let data: StreamExportLayout;
+        try { data = this.parseImportedLayout(content); }
+        catch (error) {
+            // Shown to the user as is: it describes their own file.
+            throw Object.assign(new Error(error instanceof Error ? error.message : 'Invalid layout file'), { name: 'LayoutImportError' });
+        }
+        await this.mutate(async () => {
+            const favorites = await this.loadFavorites();
+            const stream = await this.loadStream();
+            const [existing] = Object.entries(stream.layouts)
+                .filter(([, layout]) => !layout.readonly && layout.name === data.name)
+                .sort(([, a], [, b]) => b.lastModified - a.lastModified);
+            const target = existing?.[0] ?? id;
+            const previous = structuredClone({ layout: existing?.[1], history: stream.layoutEditing?.[target] });
+            if (existing) await this.replaceLayoutUnlocked(target, exportToSavedLayout(data));
+            else await this.createLayoutUnlocked(target, exportToSavedLayout(data));
+            if (data.favoriteRoles?.length) {
+                try {
+                    for (const role of data.favoriteRoles) {
+                        const ids = Object.prototype.hasOwnProperty.call(favorites, role) ? favorites[role] : [];
+                        Object.defineProperty(favorites, role, { value: [...new Set([...ids, target])], enumerable: true, writable: true, configurable: true });
+                    }
+                    await this.saveFavorites(favorites);
+                } catch (error) {
+                    const current = await this.loadStream();
+                    if (previous.layout) {
+                        current.layouts[target] = previous.layout;
+                        if (previous.history) current.layoutEditing![target] = previous.history;
+                        else delete current.layoutEditing?.[target];
+                    } else {
+                        delete current.layouts[target];
+                        current.view = current.view.filter(layoutId => layoutId !== target);
+                    }
+                    await this.area.set(STORAGE_VIEW_STREAM, current);
+                    throw error;
+                }
+            }
+        });
+    }
+
+    /** Replace a definition in place, so its overlays and favorites follow it and the old one can be undone. */
+    private async replaceLayoutUnlocked(id: string, imported: StreamSavedLayout): Promise<void> {
+        const stream = await this.loadStream();
+        const layout = stream.layouts[id];
+        const next: StreamSavedLayout = { ...definitionOnly(structuredClone(imported)), readonly: false, stared: layout.stared, lastModified: Date.now() };
+        if (layout.clonedFrom && !next.clonedFrom) next.clonedFrom = layout.clonedFrom;
+        removeLegacyLayoutSpecifications({ layouts: { [id]: next } });
+        stream.layoutEditing ??= {};
+        const history = stream.layoutEditing[id] ??= { undo: [], redo: [] };
+        history.undoMessages ??= Array(history.undo.length).fill(undefined);
+        history.undoMessages.push(history.currentMessage);
+        history.currentMessage = 'Import layout';
+        history.redoMessages = [];
+        history.undo.push(this.editableSnapshot(layout));
+        history.redo = [];
+        stream.layouts[id] = next;
+        await this.area.set(STORAGE_VIEW_STREAM, stream);
+    }
+
+    private parseImportedLayout(content: string): StreamExportLayout {
+        let data: StreamExportLayout;
+        try { data = JSON.parse(content) as StreamExportLayout; }
+        catch { throw new Error('The file is not valid JSON.'); }
+        if (data && typeof data.schema === 'number' && data.schema !== 2) throw new Error(`Unsupported layout schema ${data.schema}; schema 2 is required.`);
         if (!data || data.schema !== 2 || ['parameters', 'state', 'backgroundType'].some(key => Object.prototype.hasOwnProperty.call(data, key)) || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified)) throw new Error('Invalid or unsupported layout file');
         for (const key of ['description', 'layoutSpecification', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
         if (data.resizeMode !== undefined && data.resizeMode !== 'scale' && data.resizeMode !== 'reflow') throw new Error('Invalid resize mode');
@@ -477,25 +540,7 @@ class StandaloneStreamStorage {
         if (data.cssTemplate !== undefined) { getUsedVariablesInTemplate(data.cssTemplate); validateCss(data.cssTemplate); }
         if (data.formulaJavaScript !== undefined) validateFormulaJavaScript(data.formulaJavaScript);
         if (data.scannerWorkflow !== undefined) validateFormulaJavaScript(data.scannerWorkflow);
-        await this.mutate(async () => {
-            const favorites = await this.loadFavorites();
-            await this.createLayoutUnlocked(id, exportToSavedLayout(data));
-            if (data.favoriteRoles?.length) {
-                try {
-                    for (const role of data.favoriteRoles) {
-                        const previous = Object.prototype.hasOwnProperty.call(favorites, role) ? favorites[role] : [];
-                        Object.defineProperty(favorites, role, { value: [...new Set([...previous, id])], enumerable: true, writable: true, configurable: true });
-                    }
-                    await this.saveFavorites(favorites);
-                } catch (error) {
-                    const stream = await this.loadStream();
-                    delete stream.layouts[id];
-                    stream.view = stream.view.filter(layoutId => layoutId !== id);
-                    await this.area.set(STORAGE_VIEW_STREAM, stream);
-                    throw error;
-                }
-            }
-        });
+        return data;
     }
 
     async cloneLayout(sourceId: string, id: string, name: string, author: string | undefined, lastModified: number): Promise<void> { return this.mutate(() => this.cloneLayoutUnlocked(sourceId, id, name, author, lastModified), 'clone-layout'); }

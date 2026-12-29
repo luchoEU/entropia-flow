@@ -12,6 +12,7 @@ export class DirectUnavailable extends Error {}
 export function directCommandError(error: unknown): string {
     const message = error instanceof Error ? error.message : '';
     const known = new Set(['Standalone stream is unavailable', 'Overlay state is unavailable', 'Layout is unavailable', 'The relay is disconnected', 'The main-client session has been superseded', 'Invalid layout state']);
+    if (error instanceof Error && error.name === 'LayoutImportError') return message;
     if (known.has(message)) return `${message}. Try again or restart the client.`;
     const kind = error instanceof TypeError ? 'A type error' : error instanceof RangeError ? 'A range error' : 'An unexpected error';
     return `${kind} prevented the client from applying the change. Try again or restart the client.`;

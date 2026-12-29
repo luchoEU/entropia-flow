@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open **New Window** faster by keeping a hidden spare window when memory allows.
 - Double-click a layout to restore its original size.
 - Double-click a window edge on Windows to toggle between the original and previous size, as on Mac.
+- Importing a layout replaces your layout with the same name and reloads open windows.
 
 ### Changed
 - Released clients check for updates every 15 minutes and ask before installing.

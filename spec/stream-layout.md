@@ -255,6 +255,10 @@ Import and export use the new definition-only representation. Reject older layou
 
 Persist definitions and overlay instances across restarts. Import and export use a versioned definition representation containing its definition fields, including read-only, starred, and per-role favorite flags, but exclude overlay state, position, size, background, and other window settings. Image IDs may be regenerated. Internal identifiers are not user-facing. Preserve built-in protections and report unsupported or invalid imports without altering existing data.
 
+In the standalone client, importing a file whose name matches an editable layout replaces that layout's definition instead of adding another. The layout keeps its identifier, and every open overlay showing it reloads the imported definition immediately, keeping its state, position, size, and background, and existing favorites remain; favorite roles from the file are added. The replaced definition can be restored through the layout's history. If several editable layouts share the name, replace the most recently modified one. Built-in, read-only, and trashed layouts are never replaced: the import adds a new layout. A failed import leaves the existing layout unchanged.
+
+A rejected import shows the reason in place of a generic error. An unsupported file version names both versions, for example **Unsupported layout schema 1; schema 2 is required.** Cover replacement, each case that adds a new layout, failures, and the messages with automated tests.
+
 ## Generated Definition
 
 Generate a consistent Definition from the current layout data, following the design-system reference approach: the application owns the presentation and refreshes it when its inputs change. Do not ask the agent to author or maintain a separate HTML specification. The Definition contains:
