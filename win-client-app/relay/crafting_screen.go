@@ -36,6 +36,7 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 	construction, session, results := false, false, false
 	names := map[string]bool{}
 	rows := map[int]craftingScreenResult{}
+	lines = craftingWindowLines(lines)
 	for _, line := range append(lines, craftingOCRRows(lines)...) {
 		text := strings.TrimSpace(line.text)
 		lower := strings.ToLower(text)

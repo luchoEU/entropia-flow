@@ -92,6 +92,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
 | [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Automatic construction screen OCR |
 | [win-client-app/relay/crafting_calibration.go](win-client-app/relay/crafting_calibration.go) | Construction window calibration and bounded reading |
+| [win-client-app/relay/crafting_window.go](win-client-app/relay/crafting_window.go) | Construction window bounds that exclude outside text |
+| [win-client-app/relay/crafting_window_test.go](win-client-app/relay/crafting_window_test.go) | Outside-window text rejection coverage |
 | [win-client-app/relay/crafting_window_windows.go](win-client-app/relay/crafting_window_windows.go) | Windows game-window validation for crafting capture |
 | [win-client-app/relay/crafting_window_nonwindows.go](win-client-app/relay/crafting_window_nonwindows.go) | Non-Windows crafting window validation fallback |
 | [win-client-app/relay/crafting_calibration_test.go](win-client-app/relay/crafting_calibration_test.go) | Bounded crafting detection and OCR reuse coverage |

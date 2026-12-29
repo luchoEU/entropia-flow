@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Double-click a layout to restore its original size.
 - Double-click a window edge on Windows to toggle between the original and previous size, as on Mac.
 - Importing a layout replaces your layout with the same name and reloads open windows.
+- Crafting ignores blueprint names outside the game's construction window, such as in overlays and tooltips.
 
 ### Changed
 - Released clients check for updates every 15 minutes and ask before installing.
