@@ -94,6 +94,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/crafting_calibration.go](win-client-app/relay/crafting_calibration.go) | Construction window calibration and bounded reading |
 | [win-client-app/relay/crafting_window.go](win-client-app/relay/crafting_window.go) | Construction window bounds that exclude outside text |
 | [win-client-app/relay/crafting_window_test.go](win-client-app/relay/crafting_window_test.go) | Outside-window text rejection coverage |
+| [win-client-app/src/saveExport.ts](win-client-app/src/saveExport.ts) | Save dialog for layout and design-system exports |
+| [win-client-app/src/saveExport.test.ts](win-client-app/src/saveExport.test.ts) | Export save, cancel, and failure coverage |
 | [win-client-app/relay/crafting_window_windows.go](win-client-app/relay/crafting_window_windows.go) | Windows game-window validation for crafting capture |
 | [win-client-app/relay/crafting_window_nonwindows.go](win-client-app/relay/crafting_window_nonwindows.go) | Non-Windows crafting window validation fallback |
 | [win-client-app/relay/crafting_calibration_test.go](win-client-app/relay/crafting_calibration_test.go) | Bounded crafting detection and OCR reuse coverage |

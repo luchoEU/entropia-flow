@@ -47,6 +47,7 @@ import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
 import { setupLiveVoice } from './liveVoiceControl';
 import { mountPromoteLayoutSource } from './promoteLayoutSource';
+import { saveJsonExport } from './saveExport';
 
 /// Menu ///
 
@@ -176,7 +177,7 @@ const layoutActions = createLayoutManagementActions({
     uuid: () => crypto.randomUUID(),
     loadLayout: async id => _lastData.layouts[id],
     exportLayout: async id => (await managementStorage()).exportLayout(id),
-    download: async (name, json) => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
+    download: (name, json) => saveJsonExport(name, json),
     copy: value => Neutralino.clipboard.writeText(value),
     close: () => closeOverlay(true),
     signIn: () => sendMessageToMain('account-sign-in', {}),
@@ -216,8 +217,7 @@ const layoutActions = createLayoutManagementActions({
         if (type === 'design-export') {
             const manager = await designManager();
             const json = await manager.export(id);
-            const blob = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-            const link = document.createElement('a'); link.href = blob; link.download = `${id.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(blob), 1000);
+            await saveJsonExport(`${id.replace(/[^a-z0-9_-]+/gi, '-')}.json`, json);
             return;
         }
         if (type === 'design-view' || type === 'design-edit') return sendMessageToMain('open-design-system', { id }, 'entropia-flow-client');

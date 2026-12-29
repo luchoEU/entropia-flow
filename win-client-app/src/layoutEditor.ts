@@ -11,6 +11,7 @@ import { closeEditorWindow } from './clientPlatform';
 import { editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { CloneOutcomeUnknown, OverviewClone, overlayCloneSwitchKey } from './overviewClone';
 import { initMacMenu, currentMacSession } from './macMenu';
+import { saveJsonExport } from './saveExport';
 
 Neutralino.init();
 initMacMenu(false, undefined, undefined, () => closeThisEditor());
@@ -174,9 +175,7 @@ function renderShell() {
         const exportButton = button('Export', async () => {
             const layout = (await storage.loadStream()).layouts[id];
             if (!layout) throw new Error('This layout is no longer available.');
-            const blob = new Blob([await storage.exportLayout(id)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url;
-            link.download = `${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+            await saveJsonExport(`${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`, await storage.exportLayout(id));
         });
         const trashButton = editControl(button('Move to trash', async () => {
             if (trashButton.disabled) return;
