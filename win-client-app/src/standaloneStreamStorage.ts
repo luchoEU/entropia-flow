@@ -475,7 +475,7 @@ class StandaloneStreamStorage {
             const stream = await this.loadStream();
             const [existing] = Object.entries(stream.layouts)
                 .filter(([, layout]) => !layout.readonly && layout.name === data.name)
-                .sort(([, a], [, b]) => b.lastModified - a.lastModified);
+                .sort(([, a], [, b]) => (b.lastModified ?? 0) - (a.lastModified ?? 0));
             const target = existing?.[0] ?? id;
             const previous = structuredClone({ layout: existing?.[1], history: stream.layoutEditing?.[target] });
             if (existing) await this.replaceLayoutUnlocked(target, exportToSavedLayout(data));

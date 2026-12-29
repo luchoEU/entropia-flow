@@ -73,4 +73,25 @@ describe('layout import', () => {
         expect(directCommandError(error)).toBe('Unsupported layout schema 1; schema 2 is required.');
         expect((await storage.loadStream()).layouts.first.htmlTemplate).toBe('<p>one</p>');
     });
+
+    it('treats a layout without a modification date as the oldest of its name', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = makeStorage();
+        await storage.cloneLayout('entropiaflow.hunt', 'undated', 'Mine', 'Me', undefined as any);
+        await storage.cloneLayout('entropiaflow.hunt', 'dated', 'Mine', 'Me', 5);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.importLayout('new', file({ htmlTemplate: '<p>two</p>' }));
+        const stream = await storage.loadStream();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stream.layouts.dated.htmlTemplate).toBe('<p>two</p>');
+        expect(stream.layouts.undated.htmlTemplate).not.toBe('<p>two</p>');
+    });
 });
