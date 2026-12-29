@@ -175,6 +175,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/skillScannerUi.test.ts](win-client-app/src/skillScannerUi.test.ts) | Skill scanner interface and partial-result coverage |
 | [win-client-app/src/scannerLayout.test.ts](win-client-app/src/scannerLayout.test.ts) | Scanner layout resizing and control visibility coverage |
 | [win-client-app/src/mouse.test.ts](win-client-app/src/mouse.test.ts) | Overlay control and drag interaction coverage |
+| [win-client-app/src/mouseCursor.test.ts](win-client-app/src/mouseCursor.test.ts) | Overlay drag cursor coverage |
+| [win-client-app/src/signInWindow.test.ts](win-client-app/src/signInWindow.test.ts) | Windows sign-in window ordering coverage |
 | [win-client-app/src/skillScannerCalibration.ts](win-client-app/src/skillScannerCalibration.ts) | Guided skill scanner calibration |
 | [win-client-app/src/skillScannerCalibration.test.ts](win-client-app/src/skillScannerCalibration.test.ts) | Skill scanner calibration coverage |
 | [win-client-app/src/skillScannerChannel.ts](win-client-app/src/skillScannerChannel.ts) | Authenticated skill scanner relay transport |

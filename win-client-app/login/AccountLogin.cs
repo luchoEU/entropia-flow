@@ -33,6 +33,7 @@ internal sealed class AccountLoginForm : Form
         Width = 900;
         Height = 720;
         StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
         status.Dock = DockStyle.Bottom;
         status.Height = 28;
         status.Text = "Sign in to your Entropia Universe account.";

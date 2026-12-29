@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.4.0 | **Last modified:** 2026-11-25
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.5.0 | **Last modified:** 2026-12-29
 
 ## Scope
 
@@ -94,6 +94,26 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 - Drag non-interactive layout background to move an overlay. Use the same rules for every layout. Buttons, selectable rows, inputs, links, and scrollbars remain interactive.
 - Test background dragging and interactive controls across layouts, including the chooser and scanner.
+
+### Drag cursor
+
+The cursor shows where pressing and dragging moves the overlay.
+
+| Platform | Over a draggable area | While dragging |
+| --- | --- | --- |
+| Windows | `move` (four arrows) | `move` |
+| macOS | `grab` (open hand) | `grabbing` (closed hand) |
+
+| Area | Cursor |
+| --- | --- |
+| Drag handle, when the layout has one (see [stream layouts](stream-layout.md)) | Drag cursor; the rest of the layout shows none |
+| Otherwise, non-interactive background | Drag cursor |
+| Minimized restore icon | Drag cursor |
+| Controls, selectable text, scrollbars, resize areas, and the 5px window edge margin | Their normal cursor |
+
+- The cursor matches the actual drag behavior on every layout, including after content changes.
+- It applies when the overlay is not focused.
+- Verify each area on Windows and macOS.
 
 - Selecting a layout in the chooser responds promptly, shows progress while initialization is pending, and presents the selected layout without unnecessary waits. Preserve the selected overlay's state and remembered geometry; report initialization failures and allow retry. Test and measure chooser selection in the desktop client.
 

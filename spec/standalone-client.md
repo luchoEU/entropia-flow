@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.9.0 | **Last modified:** 2026-12-25
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.10.0 | **Last modified:** 2026-12-29
 
 ## Purpose and scope
 
@@ -32,7 +32,7 @@ Standalone supports inventory, balance, game logs, and overlays. The extension a
 
 1. The user launches the Windows client, selects standalone mode, and opens the client interface from the application or tray.
 2. The interface shows account connection status and offers **Sign in** when needed.
-3. Sign in opens the Entropia account site in an embedded window. The user completes the site's own authentication, including any additional verification it requests.
+3. Sign in opens the Entropia account site in an embedded window. The window stays always on top until it closes, so overlays do not cover it, wherever sign-in was started. The user completes the site's own authentication, including any additional verification it requests.
 4. After successful authentication, the app closes the visible login window and starts inventory monitoring. Stream layouts continue to work while the app runs in the background.
 5. On expiry or invalidation, monitoring pauses, the last successful inventory remains visible with its timestamp, and the interface offers **Sign in** again. A failed or empty response must not replace valid inventory with a fabricated empty inventory.
 
