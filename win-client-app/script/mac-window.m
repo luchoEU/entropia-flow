@@ -280,7 +280,7 @@ void FlowSetFullFrame(NSWindow *window) {
     NSValue *natural = objc_getAssociatedObject(window, FlowNaturalSizeKey);
     NSValue *opening = objc_getAssociatedObject(window, FlowOpeningFrameKey);
     NSRect target = window.frame;
-    if ([objc_getAssociatedObject(window, FlowScaleResizeKey) boolValue] && natural) {
+    if (objc_getAssociatedObject(window, FlowScaleResizeKey) != nil && natural) {
         NSRect content = [window contentRectForFrameRect:window.frame];
         content.size = natural.sizeValue;
         target.size = [window frameRectForContentRect:content].size;

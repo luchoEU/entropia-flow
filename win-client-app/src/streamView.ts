@@ -1,3 +1,4 @@
+import { isNativeUserResize } from "./position";
 import { errorDescription, showPopupError } from './popupDiagnostics';
 import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, windowDiagnosticId, WINDOW_STREAM_POLL_MS } from "./messages";
@@ -5,10 +6,10 @@ import { notifyOverlayResultWake } from './overlayInstanceBridge';
 import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
-import { edgeCursor, edgesAt, WindowsResizeGesture } from "./windowsResizeGesture";
+import { edgeCursor, edgesAt, EdgeDoubleClick, WindowsResizeGesture } from "./windowsResizeGesture";
 import { SkillScannerChannel } from "./skillScannerChannel";
 import { editorOpenResultKey } from './editorOpen';
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, showSpareOverlay, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables, overlayResizeKind } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, showSpareOverlay, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables, overlayResizeKind, restoreOriginalSize, toggleResizeTarget } from "./render";
 import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot, serializeOverlayVariables } from './overlayScreenshot';
 import { DirectOverlaySaveReceiver, respondToOverlaySave, respondToRoleReuse, scheduleIdentificationFallback } from './overlayLifecycle';
 import { AdaptiveStoragePoll, InitializationWakeBurst, WindowInitializationPoll, WindowMessagePoll } from './directOverlayCommands';
@@ -125,17 +126,25 @@ if (NL_OS === 'Windows') {
     const gesture = new WindowsResizeGesture(() => new SkillScannerChannel(),
         active => window.dispatchEvent(new CustomEvent('flow-native-resize', { detail: active })), Number(NL_PID));
     const edges = (event: PointerEvent) => overlayResizeKind() === 'none' || (event.target as Element | null)?.closest?.('.entropia-flow-client-control') ? '' : edgesAt(event.clientX, event.clientY, window.innerWidth, window.innerHeight);
+    const doubleClick = new EdgeDoubleClick();
+    // The first press ends a resize that must settle before the window can be sized.
+    const toggle = () => {
+        if (isNativeUserResize()) { setTimeout(toggle, 50); return; }
+        void toggleResizeTarget().catch(error => console.warn('Could not toggle the overlay size', error));
+    };
     // Capture first, so an edge press neither moves the window nor reaches the layout.
     window.addEventListener('pointerdown', event => {
         const pressed = event.button === 0 ? edges(event) : '';
         if (!pressed) return;
         event.preventDefault();
         event.stopPropagation();
-        gesture.start(pressed, overlayResizeKind() === 'locked');
+        if (doubleClick.press(pressed, event.timeStamp, event.clientX, event.clientY)) toggle();
+        else gesture.start(pressed, overlayResizeKind() === 'locked');
     }, true);
     window.addEventListener('pointermove', event => { document.documentElement.style.cursor = edgeCursor(edges(event)); }, true);
 }
-Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); });
+Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); },
+    () => { void restoreOriginalSize().catch(error => console.warn('Could not restore the overlay size', error)); });
 
 window.addEventListener('beforeunload', () => {
     initWakeBurst.stop();

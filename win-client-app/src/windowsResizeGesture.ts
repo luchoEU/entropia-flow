@@ -17,6 +17,18 @@ export function edgeCursor(edges: string): string {
     return edges.length === 1 ? `${edges}-resize` : edges === 'nw' || edges === 'se' ? 'nwse-resize' : 'nesw-resize';
 }
 
+/** A second press on the same edge soon after the first; there is no native frame to report it. */
+export class EdgeDoubleClick {
+    private last?: { edges: string; time: number; x: number; y: number };
+
+    press(edges: string, time: number, x: number, y: number): boolean {
+        const last = this.last;
+        const double = !!last && last.edges === edges && time - last.time <= 500 && Math.abs(x - last.x) <= 4 && Math.abs(y - last.y) <= 4;
+        this.last = double ? undefined : { edges, time, x, y };
+        return double;
+    }
+}
+
 export class WindowsResizeGesture {
     private active = false;
     private channel?: ResizeChannel;

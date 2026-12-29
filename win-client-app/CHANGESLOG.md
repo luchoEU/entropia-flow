@@ -5,16 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# Version 0.2.1 - [Unreleased]
-
-### Added
-- Show a drag cursor over the areas that move an overlay.
-- Open **New Window** faster by keeping a hidden spare window when memory allows.
-
-### Fixed
-- Keep the Windows sign-in window on top so overlays do not cover it.
-- Keep resizing Mac overlays when no screen information is available.
-
 # Version 0.2.0 - 2026-12-25
 
 ### Added
@@ -23,10 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add an Angler layout that records game-log loot with UTC time and radar location.
 - Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
 - Save Crafting scan captures and OCR diagnostic reports locally.
+- Show a drag cursor over the areas that move an overlay.
+- Open **New Window** faster by keeping a hidden spare window when memory allows.
+- Double-click a layout to restore its original size.
+- Double-click a window edge on Windows to toggle between the original and previous size, as on Mac.
 
 ### Changed
 - Released clients check for updates every 15 minutes and ask before installing.
 - Rename the Crafter overlay to Blueprint and share its selection with Crafting.
+- Show a selected layout at 100% instead of keeping the previous zoom or remembered size.
 
 ### Fixed
 - Packaged clients no longer use development update settings.
@@ -40,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open a new window from the layout menu button on every click.
 - Remove Refined Calculator from the built-in layouts.
 - Render inline SVG layouts without assigning read-only DOM properties.
+- Keep the Windows sign-in window on top so overlays do not cover it.
+- Keep resizing Mac overlays when no screen information is available.
 
 # Version 0.2.0-dev.119 - [Unreleased]
 

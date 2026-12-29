@@ -477,6 +477,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/resourceUpdater.test.ts](win-client-app/src/resourceUpdater.test.ts) | Resource download and replacement failure coverage |
 | [win-client-app/src/updateProgressView.ts](win-client-app/src/updateProgressView.ts) | Windows-style update progress presentation |
 | [win-client-app/src/updateProgressView.test.ts](win-client-app/src/updateProgressView.test.ts) | Update progress control and accessible status coverage |
+| [win-client-app/src/originalSize.ts](win-client-app/src/originalSize.ts) | Original layout size and double-click size toggle |
+| [win-client-app/src/originalSize.test.ts](win-client-app/src/originalSize.test.ts) | Original size measurement and toggle coverage |
 | [win-client-app/src/windowSizePreference.ts](win-client-app/src/windowSizePreference.ts) | Overlay user-resize preference tracking |
 | [win-client-app/src/windowSizePreference.test.ts](win-client-app/src/windowSizePreference.test.ts) | Overlay resize, minimization, and restoration coverage |
 | [win-client-app/src/accountRefreshCountdown.ts](win-client-app/src/accountRefreshCountdown.ts) | Deadline-based standalone status presentation for layouts and settings |

@@ -57,6 +57,14 @@ function canDragFrom(e: PointerEvent, hoverArea: HTMLElement, target: Element | 
     return !(isInEdgeMargin(e) || (hasDragHandle && !dragHandle) || target?.closest?.(INTERACTIVE_TARGET) || selectableText || isScrollbarGutter(e, target));
 }
 
+// Controls and selectable text keep their own double-click behavior.
+function isContentDoubleClick(e: MouseEvent, hoverArea: HTMLElement, target: Element | null): boolean {
+    const press = e as PointerEvent;
+    if (!target || !hoverArea.contains(target) || hoverArea.classList.contains('entropia-flow-client-minimized')) return false;
+    const selectableText = Array.from(target.childNodes).some(node => node.nodeType === 3 && !!node.textContent?.trim()) && window.getComputedStyle(target).userSelect !== 'none';
+    return !(e.button !== 0 || isInEdgeMargin(press) || target.closest(`${INTERACTIVE_TARGET}, [data-column-resize]`) || selectableText || isScrollbarGutter(press, target));
+}
+
 function saveFinishedMove() {
     setTimeout(() => { void keepWindowOnScreen().then(() => _onMoveFinished?.()).catch(error => console.warn('Could not finish moving overlay', error)); }, 50);
 }
@@ -145,7 +153,7 @@ function cancelDrag() {
 }
 
 const Mouse = {
-    init: (onMoveFinished?: () => void) => {
+    init: (onMoveFinished?: () => void, onContentDoubleClick?: () => void) => {
         _onMoveFinished = onMoveFinished;
         const hoverArea = document.getElementById(HOVER_AREA_ID);
         installDragCursorStyle();
@@ -258,8 +266,9 @@ const Mouse = {
         });
 
         // Defense-in-depth: manual recovery if a drag ever wedges.
-        document.addEventListener('dblclick', () => {
+        document.addEventListener('dblclick', event => {
             cancelDrag();
+            if (hoverArea && isContentDoubleClick(event, hoverArea, event.target as Element | null)) onContentDoubleClick?.();
         });
         document.addEventListener('contextmenu', () => {
             cancelDrag();

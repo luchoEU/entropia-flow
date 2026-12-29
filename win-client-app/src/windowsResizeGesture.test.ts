@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { edgesAt, WindowsResizeGesture } from './windowsResizeGesture';
+import { edgesAt, EdgeDoubleClick, WindowsResizeGesture } from './windowsResizeGesture';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -67,5 +67,28 @@ describe('Windows edge resize', () => {
         // ============================================================================
         expect(changes).toEqual([true, false, true, false]);
         expect(created).toBe(2);
+    });
+});
+
+describe('Windows edge double-click', () => {
+    it('recognizes only a quick second press on the same edge', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const clicks = new EdgeDoubleClick();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const results = [
+            clicks.press('se', 0, 10, 10), clicks.press('se', 200, 11, 10),
+            clicks.press('se', 300, 11, 10), clicks.press('e', 400, 11, 10),
+            clicks.press('e', 1000, 11, 10), clicks.press('e', 1100, 40, 10),
+        ];
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results).toEqual([false, true, false, false, false, false]);
     });
 });
