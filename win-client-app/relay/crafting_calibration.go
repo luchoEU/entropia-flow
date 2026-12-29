@@ -302,6 +302,9 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 	}
 	report.Displays = append(report.Displays, anchorReport)
 	if err != nil || anchor == nil || anchor.Bounds().Size() != cal.anchor.Size() || (craftingImageHash(anchor) != cal.anchorHash && !craftingAnchorMatches(cal.anchorImage, anchor)) {
+		if craftingOverlaps(cal.anchor, s.ownWindows()) {
+			return finish(craftingScreenReading{}, fmt.Errorf(craftingOverlayMessage))
+		}
 		return finish(craftingScreenReading{}, fmt.Errorf("construction window moved or is obscured"))
 	}
 	read := func(region image.Rectangle, oldHash *[32]byte, cache *[]skillOCRLine) error {
@@ -342,6 +345,11 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 			if numberErr == nil {
 				lines = append(lines, numbers...)
 			}
+		}
+		// These captures are already in screen coordinates.
+		lines, ignored := craftingSplitOwnText(lines, s.ownWindows(), craftingDiagnosticDisplay{Bounds: region, OCRSize: region.Size()})
+		for _, line := range ignored {
+			attempt.Ignored = append(attempt.Ignored, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 		}
 		for _, line := range lines {
 			attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
@@ -408,6 +416,11 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 	lines = append(lines, cal.resultLines...)
 	report.Stage = "validation"
 	reading, err := parseCraftingScreen(lines)
+	own := s.ownWindows()
+	table := craftingDiagnosticDisplay{Bounds: cal.results, OCRSize: cal.results.Size()}
+	if craftingResultsCovered(cal.resultLines, own, table, cal.results.Max.Y) || (err != nil && (craftingOverlaps(cal.blueprint, own) || craftingOverlaps(cal.results, own))) {
+		reading, err = craftingScreenReading{}, fmt.Errorf(craftingOverlayMessage)
+	}
 	if err == nil {
 		err = verify(cal.window)
 	}

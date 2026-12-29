@@ -8,6 +8,9 @@ import (
 	"image/draw"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,6 +25,8 @@ type craftingDiagnosticAttempt struct {
 	Error     string                   `json:"error,omitempty"`
 	Lines     []craftingDiagnosticLine `json:"lines,omitempty"`
 	Reading   *craftingScreenReading   `json:"reading,omitempty"`
+	// Read inside Entropia Flow's own windows.
+	Ignored []craftingDiagnosticLine `json:"ignored,omitempty"`
 }
 type craftingDiagnosticDisplay struct {
 	Bounds   image.Rectangle             `json:"bounds"`
@@ -111,6 +116,41 @@ func writeCraftingDiagnostic(dir string, report craftingDiagnostic) error {
 	}
 	return os.WriteFile(filepath.Join(dir, "diagnostic.json"), data, 0600)
 }
+
+const craftingErrorReports = 10
+
+var craftingErrorSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Scans are automatic, so keep the latest failure of each error where later
+// scans do not replace it.
+func keepCraftingError(root string, report craftingDiagnostic) error {
+	name := strings.Trim(craftingErrorSlug.ReplaceAllString(strings.ToLower(report.Error), "-"), "-")
+	name = strings.TrimRight(name[:min(len(name), 60)], "-")
+	if name == "" {
+		name = "unknown"
+	}
+	if err := writeCraftingDiagnostic(filepath.Join(root, name), report); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	saved := func(entry os.DirEntry) time.Time {
+		info, err := os.Stat(filepath.Join(root, entry.Name(), "diagnostic.json"))
+		if err != nil {
+			return time.Time{}
+		}
+		return info.ModTime()
+	}
+	sort.Slice(entries, func(i, j int) bool { return saved(entries[i]).After(saved(entries[j])) })
+	for _, entry := range entries[min(len(entries), craftingErrorReports):] {
+		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 func saveCraftingDiagnostic(documents string, report craftingDiagnostic) (string, error) {
 	craftingDiagnosticMu.Lock()
 	defer craftingDiagnosticMu.Unlock()
@@ -120,6 +160,11 @@ func saveCraftingDiagnostic(documents string, report craftingDiagnostic) (string
 	}
 	if report.Outcome != "success" {
 		if err := writeCraftingDiagnostic(dir+"-failure", report); err != nil {
+			return "", err
+		}
+	}
+	if report.Outcome == "failure" {
+		if err := keepCraftingError(filepath.Join(skillDiagnosticRoot(documents), "crafting-scan-errors"), report); err != nil {
 			return "", err
 		}
 	}

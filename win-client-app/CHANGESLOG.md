@@ -20,7 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Double-click a window edge on Windows to toggle between the original and previous size, as on Mac.
 - Importing a layout replaces your layout with the same name and reloads open windows.
 - Crafting ignores blueprint names outside the game's construction window, such as in overlays and tooltips.
+- Crafting ignores text in Entropia Flow's own windows, and asks to move an overlay that hides the blueprint name or results.
 - Export asks where to save the file instead of showing its content.
+- Crafting always says why the delta is unavailable, and keeps the blueprint name readable.
+- Crafting keeps a diagnostic of the latest failed scan for each different error.
+- Crafting keeps the delta visible after a failed click, using the current recipe cost until the next inventory refresh.
 
 ### Changed
 - Released clients check for updates every 15 minutes and ask before installing.

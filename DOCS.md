@@ -94,6 +94,11 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/crafting_calibration.go](win-client-app/relay/crafting_calibration.go) | Construction window calibration and bounded reading |
 | [win-client-app/relay/crafting_window.go](win-client-app/relay/crafting_window.go) | Construction window bounds that exclude outside text |
 | [win-client-app/relay/crafting_window_test.go](win-client-app/relay/crafting_window_test.go) | Outside-window text rejection coverage |
+| [win-client-app/relay/crafting_overlay.go](win-client-app/relay/crafting_overlay.go) | Crafting: text and coverage rules for Entropia Flow overlays |
+| [win-client-app/relay/crafting_overlay_windows.go](win-client-app/relay/crafting_overlay_windows.go) | Own visible windows on Windows |
+| [win-client-app/relay/crafting_overlay_darwin.go](win-client-app/relay/crafting_overlay_darwin.go) | Own visible windows on macOS |
+| [win-client-app/relay/crafting_overlay_other.go](win-client-app/relay/crafting_overlay_other.go) | No window detection on other platforms |
+| [win-client-app/relay/crafting_overlay_test.go](win-client-app/relay/crafting_overlay_test.go) | Overlay-over-construction-window tests |
 | [win-client-app/src/saveExport.ts](win-client-app/src/saveExport.ts) | Save dialog for layout and design-system exports |
 | [win-client-app/src/saveExport.test.ts](win-client-app/src/saveExport.test.ts) | Export save, cancel, and failure coverage |
 | [win-client-app/relay/crafting_window_windows.go](win-client-app/relay/crafting_window_windows.go) | Windows game-window validation for crafting capture |

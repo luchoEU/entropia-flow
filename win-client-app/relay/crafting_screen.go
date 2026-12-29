@@ -277,6 +277,7 @@ func (s *skillService) readCraftingScreenInWindow(ctx context.Context, window *s
 	var matches []craftingScreenReading
 	captured, recognized := 0, 0
 	var captureErr, ocrErr error
+	own, covered := s.ownWindows(), false
 	for _, bounds := range s.miningDisplays() {
 		if window != nil {
 			bounds = bounds.Intersect(image.Rect(window.Bounds.Left, window.Bounds.Top, window.Bounds.Right, window.Bounds.Bottom))
@@ -314,12 +315,20 @@ func (s *skillService) readCraftingScreenInWindow(ctx context.Context, window *s
 				recognized++
 			}
 			attempt := craftingDiagnosticAttempt{Engine: engine, ElapsedMs: float64(time.Since(begin).Microseconds()) / 1000}
+			lines, ignored := craftingSplitOwnText(lines, own, display)
+			for _, line := range ignored {
+				attempt.Ignored = append(attempt.Ignored, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
+			}
 			for _, line := range lines {
 				attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 			}
 			var value craftingScreenReading
 			if readErr == nil {
 				value, readErr = parseCraftingScreen(lines)
+				area := craftingWindowArea(lines, display)
+				if !area.Empty() && (craftingResultsCovered(lines, own, display, area.Max.Y) || (readErr != nil && craftingOverlaps(area, own))) {
+					covered, readErr = true, fmt.Errorf(craftingOverlayMessage)
+				}
 			}
 			if readErr != nil {
 				attempt.Error = readErr.Error()
@@ -353,6 +362,9 @@ func (s *skillService) readCraftingScreenInWindow(ctx context.Context, window *s
 		return finish(craftingScreenReading{}, fmt.Errorf("crafting OCR unavailable: %w", ocrErr))
 	}
 	report.Stage = "validation"
+	if len(matches) == 0 && covered {
+		return finish(craftingScreenReading{}, fmt.Errorf(craftingOverlayMessage))
+	}
 	if len(matches) != 1 {
 		return finish(craftingScreenReading{}, fmt.Errorf("construction session is unavailable or ambiguous"))
 	}
