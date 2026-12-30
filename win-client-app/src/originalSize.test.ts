@@ -3,7 +3,7 @@ import { originalContentSize, toggleOriginalSize } from './originalSize';
 
 function root(width: number, height: number) {
     const style = { width: '300px', height: '200px' };
-    return { style, get offsetWidth() { return style.width === 'max-content' ? width : 300; }, get offsetHeight() { return style.height === 'max-content' ? height : 200; } } as unknown as HTMLElement;
+    return { style, scrollTop: 0, scrollLeft: 0, querySelectorAll: () => [], get offsetWidth() { return style.width === 'max-content' ? width : 300; }, get offsetHeight() { return style.height === 'max-content' ? height : 200; } } as unknown as HTMLElement;
 }
 
 describe('original layout size', () => {
@@ -23,6 +23,36 @@ describe('original layout size', () => {
         // ============================================================================
         expect(size).toEqual({ width: 640, height: 360 });
         expect([element.style.width, element.style.height]).toEqual(['300px', '200px']);
+    });
+
+    it('keeps the scroll positions of the layout and its inner areas', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        // As in a browser, content stretched to its full size has nothing to scroll.
+        let height = '200px';
+        const inner = { tagName: 'DIV', id: 'list', scrollTop: 90, scrollLeft: 0, parentElement: null as unknown };
+        const element = {
+            style: {
+                width: '300px',
+                get height() { return height; },
+                set height(value: string) { height = value; if (value === 'max-content') element.scrollTop = inner.scrollTop = 0; },
+            },
+            scrollTop: 600, scrollLeft: 0, offsetWidth: 640, offsetHeight: 2000,
+            querySelectorAll: () => [inner],
+            querySelector: () => inner,
+        };
+        inner.parentElement = element;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        originalContentSize(element as unknown as HTMLElement, 'reflow');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([element.scrollTop, inner.scrollTop]).toEqual([600, 90]);
     });
 
     it('keeps scale proportions on a small screen and limits reflow dimensions separately', () => {

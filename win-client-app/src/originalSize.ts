@@ -1,3 +1,4 @@
+import { saveScrollPositions, restoreScrollPositions } from '../../chrome-extension/src/stream/scroll';
 import type { ViewportSize } from './windowSizePreference';
 
 export const MINIMUM_ORIGINAL_SIZE: ViewportSize = { width: 100, height: 50 };
@@ -5,11 +6,14 @@ export const MINIMUM_ORIGINAL_SIZE: ViewportSize = { width: 100, height: 50 };
 /** The size a layout has with no saved or user-chosen size, within the screen. */
 export function originalContentSize(root: HTMLElement, mode: string | undefined, bounds?: ViewportSize): ViewportSize {
     const { width, height } = root.style;
+    // Stretched to its full size there is nothing to scroll, so the browser resets the positions.
+    const scrollPositions = saveScrollPositions(root);
     root.style.width = 'max-content';
     root.style.height = 'max-content';
     const natural = { width: Math.max(MINIMUM_ORIGINAL_SIZE.width, root.offsetWidth), height: Math.max(MINIMUM_ORIGINAL_SIZE.height, root.offsetHeight) };
     root.style.width = width;
     root.style.height = height;
+    restoreScrollPositions(root, scrollPositions);
     if (!bounds) return natural;
     // A reflow layout has no zoom, so each dimension is limited on its own.
     if (mode === 'reflow') return { width: Math.min(natural.width, bounds.width), height: Math.min(natural.height, bounds.height) };
