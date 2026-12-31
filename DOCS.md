@@ -70,6 +70,14 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/miningReader.ts](win-client-app/src/miningReader.ts) | Mining reading validation and recalibration loop |
 | [win-client-app/src/angler.ts](win-client-app/src/angler.ts) | Angler catch capture, radar association, and persistent history |
 | [win-client-app/src/angler.test.ts](win-client-app/src/angler.test.ts) | Angler capture and persistence coverage |
+| [win-client-app/src/clock.ts](win-client-app/src/clock.ts) | Clock sun observations, place names, time estimate, storage, and CSV |
+| [win-client-app/src/clock.test.ts](win-client-app/src/clock.test.ts) | Clock measure and estimate coverage |
+| [win-client-app/src/clockView.ts](win-client-app/src/clockView.ts) | Clock sun arc, radar position, and measure list |
+| [win-client-app/src/clockView.test.ts](win-client-app/src/clockView.test.ts) | Clock recording and presentation coverage |
+| [win-client-app/src/fishCatalog.ts](win-client-app/src/fishCatalog.ts) | Fish Catalog Nexus download, cache, and catch matching |
+| [win-client-app/src/fishCatalog.test.ts](win-client-app/src/fishCatalog.test.ts) | Fish Catalog data, filter, and recording coverage |
+| [win-client-app/src/fishCatalogView.ts](win-client-app/src/fishCatalogView.ts) | Fish Catalog rendering, search, and filters |
+| [win-client-app/src/fishCatalogView.test.ts](win-client-app/src/fishCatalogView.test.ts) | Fish Catalog presentation and offline coverage |
 | [win-client-app/src/miningResources.ts](win-client-app/src/miningResources.ts) | Persistent found-resource history and Mining Resources layout |
 | [win-client-app/src/miningResources.test.ts](win-client-app/src/miningResources.test.ts) | Found-resource persistence and layout coverage |
 | [win-client-app/src/miningReader.test.ts](win-client-app/src/miningReader.test.ts) | Mining reading and recovery tests |
@@ -87,6 +95,8 @@ Quick-reference index of all documentation files in the project.
 | [spec/variables-layout.md](spec/variables-layout.md) | Reference to the Variables layout specification |
 | [spec/craft-blueprint-layout.md](spec/craft-blueprint-layout.md) | Reference to the Blueprint layout specification |
 | [spec/crafting-layout.md](spec/crafting-layout.md) | Reference to the Crafting layout specification |
+| [spec/fish-catalog-layout.md](spec/fish-catalog-layout.md) | Reference to the Fish Catalog layout specification |
+| [spec/clock-layout.md](spec/clock-layout.md) | Reference to the Clock layout specification |
 | [chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json) | Built-in Crafting overlay definition |
 | [chrome-extension/src/stream/craftingSession.ts](chrome-extension/src/stream/craftingSession.ts) | Crafting click recording and session totals |
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
@@ -626,6 +636,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
 | [chrome-extension/src/stream/miningLayout.test.ts](chrome-extension/src/stream/miningLayout.test.ts) | Mining session presentation and valuation coverage |
 | [chrome-extension/src/view/application/helpers/layout/angler.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/angler.entropiaflow.layout.json) | Built-in Angler catch history layout |
+| [chrome-extension/src/view/application/helpers/layout/fish-catalog.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/fish-catalog.entropiaflow.layout.json) | Built-in Fish Catalog layout |
+| [chrome-extension/src/view/application/helpers/layout/clock.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/clock.entropiaflow.layout.json) | Built-in Clock layout |
 | [win-client-app/src/anglerView.ts](win-client-app/src/anglerView.ts) | Angler history rendering and deletion controls |
 | [win-client-app/src/anglerView.test.ts](win-client-app/src/anglerView.test.ts) | Angler catch history and deletion presentation coverage |
 | [chrome-extension/src/view/application/helpers/layout/mining.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/mining.entropiaflow.layout.json) | Built-in Mining session layout |

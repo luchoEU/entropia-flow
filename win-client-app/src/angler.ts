@@ -1,7 +1,11 @@
+import { FISH_CATALOG_LAYOUT_ID } from './fishCatalog';
 import type { MiningReading } from './miningReader';
 
 export const ANGLER_LAYOUT_ID = 'entropiaflow.angler';
 const STORAGE_KEY = 'angler-catches';
+
+/** Catches are recorded while any layout that shows them is open. */
+export const tracksCatches = (usedLayouts: string[]): boolean => usedLayouts.includes(ANGLER_LAYOUT_ID) || usedLayouts.includes(FISH_CATALOG_LAYOUT_ID);
 
 export interface AnglerCatch { id: string; fish: string; time: string; location?: string; longitude?: string; latitude?: string }
 interface CatchStore { catches: AnglerCatch[]; seen: string[] }

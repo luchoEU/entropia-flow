@@ -1,5 +1,9 @@
 import { ANGLER_LAYOUT_ID } from './angler';
 import { AnglerView, deleteAnglerCatch } from './anglerView';
+import { FISH_CATALOG_LAYOUT_ID } from './fishCatalog';
+import { FishCatalogView } from './fishCatalogView';
+import { CLOCK_LAYOUT_ID } from './clock';
+import { ClockView } from './clockView';
 import { errorDescription, showPopupError } from './popupDiagnostics';
 import { CraftingView } from './craftingReader';
 import { readClientSettings } from './clientSettings';
@@ -479,6 +483,9 @@ const _miningMapView = new MiningMapView(undefined, undefined, () => dispatchOnC
 const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval, found, empty) => _miningMapView.setProbeActive(active, detected, interval, found, empty), false);
 const _miningResourcesView = new MiningResourcesView();
 const _anglerView = new AnglerView(deleteAnglerCatch);
+const _fishCatalogView = new FishCatalogView();
+const _clockView = new ClockView();
+const _clockRadarView = new MiningView(undefined, undefined, reading => _clockView.setReading(reading), undefined, false);
 const _anglerRadarView = new MiningView(undefined, undefined, undefined, undefined, false);
 const _craftingView = new CraftingView(async reading => {
     if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;
@@ -825,6 +832,8 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
     if (s.layoutId !== MINING_RESOURCES_ID || s.minimized) _miningResourcesView.dispose();
     if (s.layoutId !== ANGLER_LAYOUT_ID || s.minimized) { _anglerView.dispose(); _anglerRadarView.dispose(); }
+    if (s.layoutId !== FISH_CATALOG_LAYOUT_ID || s.minimized) _fishCatalogView.dispose();
+    if (s.layoutId !== CLOCK_LAYOUT_ID || s.minimized) { _clockRadarView.dispose(); _clockView.dispose(); }
     if (s.layoutId !== 'entropiaflow.crafting' || s.minimized) _craftingView.dispose();
     if ((s.layoutId !== MAP_LAYOUT_ID && s.layoutId !== MINING_LAYOUT_ID) || s.minimized) _miningMapView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
@@ -1048,6 +1057,14 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId === ANGLER_LAYOUT_ID && !s.minimized) {
         const angler = document.querySelector<HTMLElement>('[data-angler]');
         if (angler) { _anglerView.mount(angler); _anglerRadarView.mount(angler); }
+    }
+    if (s.layoutId === CLOCK_LAYOUT_ID && !s.minimized) {
+        const clock = document.querySelector<HTMLElement>('[data-clock]');
+        if (clock) { _clockView.mount(clock); _clockRadarView.mount(clock); }
+    }
+    if (s.layoutId === FISH_CATALOG_LAYOUT_ID && !s.minimized) {
+        const catalog = document.querySelector<HTMLElement>('[data-fish-catalog]');
+        if (catalog) _fishCatalogView.mount(catalog);
     }
     if (s.layoutId === MINING_RESOURCES_ID && !s.minimized) {
         const resources = document.querySelector<HTMLElement>('[data-mining-resources]');

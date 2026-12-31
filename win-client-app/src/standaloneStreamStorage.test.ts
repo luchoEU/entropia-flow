@@ -1233,7 +1233,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(24);
+        expect(Object.keys(initial.layouts)).toHaveLength(26);
         expect(reloaded.layouts['entropiaflow.angler']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.mining']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
@@ -1291,6 +1291,25 @@ describe('standalone stream storage', () => {
         expect(installedName).toBe('Angler');
         expect(trashed.layouts['entropiaflow.angler']).toBeUndefined();
         expect(trashed.trashLayouts['entropiaflow.angler']).toBeDefined();
+    });
+
+    it('installs Fish Catalog for existing clients', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const existing = await storage.loadStream();
+        delete existing.layouts['entropiaflow.fish-catalog'];
+        await area.set(STORAGE_VIEW_STREAM, existing);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const installed = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(installed.layouts['entropiaflow.fish-catalog']?.name).toBe('Fish Catalog');
     });
 
     it('installs Mining for an existing client without restoring a trashed layout', async () => {
