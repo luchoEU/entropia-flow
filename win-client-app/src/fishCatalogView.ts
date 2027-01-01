@@ -1,12 +1,14 @@
 import { loadAnglerCatches, type AnglerCatch } from './angler';
+import { ClockHistory, findPlace, type ClockPlace } from './clock';
 import { buildFishEntries, downloadFish, filterFishEntries, loadCachedFish, RARITIES, type Fish, type FishEntry, type FishFilter } from './fishCatalog';
 
 export interface FishCatalogSources {
     cached(): Promise<Fish[]>;
     download(): Promise<Fish[]>;
     catches(): Promise<AnglerCatch[]>;
+    places?(): Promise<ClockPlace[]>;
 }
-const clientSources: FishCatalogSources = { cached: () => loadCachedFish(), download: () => downloadFish(), catches: () => loadAnglerCatches() };
+const clientSources: FishCatalogSources = { cached: () => loadCachedFish(), download: () => downloadFish(), catches: () => loadAnglerCatches(), places: () => new ClockHistory().places() };
 const RETRY_MS = 60000;
 const utc = (time: string) => time.replace('T', ' ').replace('.000Z', ' UTC');
 
@@ -17,6 +19,7 @@ export class FishCatalogView {
     private fish: Fish[] = [];
     private catches?: AnglerCatch[];
     private catchesFailed = false;
+    private places: ClockPlace[] = [];
     private nexus: 'loading' | 'ready' | 'cached' | 'unavailable' = 'loading';
     private downloaded = false;
     private requested = -Infinity;
@@ -54,6 +57,8 @@ export class FishCatalogView {
                 this.catches = await this.sources.catches();
                 this.catchesFailed = false;
             } catch { this.catchesFailed = true; }
+            try { this.places = await this.sources.places?.() ?? []; }
+            catch (error) { console.error('Could not load place names', error); }
             this.paint();
         } finally { this.refreshing = false; }
     }
@@ -93,7 +98,7 @@ export class FishCatalogView {
         const root = this.root;
         const list = root?.querySelector<HTMLElement>('[data-fish-list]');
         if (!root || !list) return;
-        const signature = JSON.stringify([this.fish, this.catches, this.catchesFailed, this.nexus, this.filter, [...this.expanded]]);
+        const signature = JSON.stringify([this.fish, this.catches, this.places, this.catchesFailed, this.nexus, this.filter, [...this.expanded]]);
         if (signature === this.lastRender) return;
         this.lastRender = signature;
 
@@ -170,7 +175,8 @@ export class FishCatalogView {
         detail('Fish oil', fish.fishOil);
         container.append(details);
         for (const row of catches) {
-            container.append(this.element('small', `${utc(row.time)} · ${row.location || 'Location unavailable'} · ${row.longitude || '--'} · ${row.latitude || '--'}`));
+            const place = row.longitude && row.latitude ? findPlace(this.places, { location: row.location ?? '', longitude: row.longitude, latitude: row.latitude })?.name : undefined;
+            container.append(this.element('small', [utc(row.time), place, row.location || 'Location unavailable', row.longitude || '--', row.latitude || '--'].filter(Boolean).join(' · ')));
         }
         return container;
     }

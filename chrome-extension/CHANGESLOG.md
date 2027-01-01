@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show client retry progress and connection errors in all role dashboards, including feedback when the background retry request cannot be delivered.
 
 ### Added
-- Add an Angler layout that records game-log loot with UTC time and radar location.
-- Add a Fish Catalog layout that lists the Entropia Nexus fish with your Angler catches, search, and filters.
+- Add a Fishing layout that records caught fish with UTC time, radar location, and place names you choose.
+- Add a Fish Catalog layout that lists the Entropia Nexus fish with your Fishing catches, search, and filters.
 - Add a Clock layout that records the sun's height at your radar position to estimate the in-game time.
 - Add a Trader Owned Items client layout with filtering, grouping, item details, and shared Trader controls.
 - Add count tracking to `GameLogSkill` to count how many times a skill has been gained

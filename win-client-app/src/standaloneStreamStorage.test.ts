@@ -1288,7 +1288,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(installedName).toBe('Angler');
+        expect(installedName).toBe('Fishing');
         expect(trashed.layouts['entropiaflow.angler']).toBeUndefined();
         expect(trashed.trashLayouts['entropiaflow.angler']).toBeDefined();
     });

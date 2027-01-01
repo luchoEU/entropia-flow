@@ -675,7 +675,7 @@ describe('default stream layouts', () => {
         expect(exported).not.toHaveProperty('parameters')
         expect(imported).toMatchObject({ readonly: true, stared: true, name: 'Minimal' })
     })
-    it('provides Angler under the fishing role with its specification', () => {
+    it('provides Fishing under the fishing role with its specification', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -688,7 +688,9 @@ describe('default stream layouts', () => {
         // ASSERT
         // ============================================================================
         expect(layout.roles).toEqual(['fishing'])
+        expect(layout.name).toBe('Fishing')
         expect(layout.htmlTemplate).toContain('data-angler-list')
+        expect(layout.htmlTemplate).toContain('data-angler-place')
         expect(layout.layoutSpecification).toContain('UTC date and time')
     })
 

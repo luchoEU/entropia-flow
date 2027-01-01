@@ -486,7 +486,7 @@ const _anglerView = new AnglerView(deleteAnglerCatch);
 const _fishCatalogView = new FishCatalogView();
 const _clockView = new ClockView();
 const _clockRadarView = new MiningView(undefined, undefined, reading => _clockView.setReading(reading), undefined, false);
-const _anglerRadarView = new MiningView(undefined, undefined, undefined, undefined, false);
+const _anglerRadarView = new MiningView(undefined, undefined, reading => _anglerView.setReading(reading), undefined, false);
 const _craftingView = new CraftingView(async reading => {
     if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;
     await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
