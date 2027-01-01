@@ -38,6 +38,8 @@ it('records the sun only with a current radar position, by pointer or keyboard',
         click(190, 100);
         await settle();
         press('ArrowLeft');
+        const preview = root.querySelector('[data-clock-preview]')!;
+        const beside = [preview.textContent, preview.getAttribute('x')];
         press('Enter');
         await settle();
         (root.querySelector('[data-clock-copy]') as HTMLElement).click();
@@ -51,6 +53,9 @@ it('records the sun only with a current radar position, by pointer or keyboard',
         // ============================================================================
         expect(empty).toContain('No measures yet.');
         expect(stale).toBe(0);
+        expect(beside[0]).toStartWith('5° falling · ');
+        expect(Number(beside[1])).toBeGreaterThan(100);
+        expect(root.querySelector('[data-clock-time]')!.textContent).toContain('(1 measure here)');
         expect(rows.map(row => `${row.height} ${row.direction}`).sort()).toEqual(['0 falling', '5 falling']);
         expect(list).toContain('Port Atlantis · LON 61234 · LAT 75012');
         expect(copied.split('\n')).toHaveLength(3);
@@ -94,6 +99,7 @@ it('keeps the name while moving, until changed or near another place', async () 
         await settle();
         const measured = (await history.load()).find(row => row.direction === 'none')!;
         view.setReading(at(10900));
+        const header = root.querySelector('[data-clock-time]')!.textContent!;
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -101,6 +107,7 @@ it('keeps the name while moving, until changed or near another place', async () 
         expect(list).toContain('UTC · Port · Calypso · LON 10000');
         expect(away).toBe('Port');
         expect(measured.name).toBe('Port');
+        expect(header).toContain('(1 measure at Port)');
         expect(input.value).toBe('Port');
     } finally { view.dispose(); window.close(); }
 });

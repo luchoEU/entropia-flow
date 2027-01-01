@@ -1,4 +1,4 @@
-import { ClockHistory, compareWithEstimate, describeSun, estimateGameMinutes, findPlace, gameClock, measureName, measuresCsv, NO_SUN, sunAt, type ClockMeasure, type ClockPlace, type SunObservation } from './clock';
+import { ClockHistory, compareWithEstimate, describeSun, estimateAt, findPlace, gameClock, measureName, measuresCsv, NO_SUN, sunAt, type ClockMeasure, type ClockPlace, type SunObservation } from './clock';
 import type { MiningReading } from './miningReader';
 
 /** A reading older than this no longer says where the player is. */
@@ -12,6 +12,7 @@ export class ClockView {
     private reading?: { value: MiningReading; at: number };
     private rows: ClockMeasure[] = [];
     private arc = 90;
+    private pointed = false;
     private places: ClockPlace[] = [];
     /** An unsaved name must survive new radar readings. */
     private typing = false;
@@ -28,6 +29,7 @@ export class ClockView {
         if (this.root !== root) {
             this.root = root;
             this.typing = false;
+            this.pointed = false;
             this.bind(root);
             this.paintList();
             void this.reload();
@@ -64,7 +66,7 @@ export class ClockView {
     private tick(): void {
         if (!this.root) return;
         const time = this.now();
-        this.text('time', `${new Date(time).toISOString().slice(11, 19)} UTC · ≈ ${gameClock(estimateGameMinutes(time))} game`);
+        if (this.pointed) this.showSun();
         const ready = !!this.current();
         this.find('arc')?.setAttribute('aria-disabled', String(!ready));
         const none = this.find<HTMLButtonElement>('none');
@@ -78,6 +80,9 @@ export class ClockView {
             this.name = (position && findPlace(this.places, position)?.name) || this.name;
             name.value = this.name;
         }
+        const { minutes, measures } = estimateAt(time, this.rows, this.places, this.name, this.current());
+        const basis = measures ? `${measures} ${measures === 1 ? 'measure' : 'measures'} ${this.name ? `at ${this.name}` : 'here'}` : 'formula only';
+        this.text('time', `${new Date(time).toISOString().slice(11, 19)} UTC · ≈ ${gameClock(minutes)} game (${basis})`);
     }
 
     private bind(root: HTMLElement): void {
@@ -92,14 +97,8 @@ export class ClockView {
         };
         const point = (angle: number) => {
             this.arc = Math.min(180, Math.max(0, angle));
-            const sun = sunAt(this.arc);
-            const radians = this.arc * Math.PI / 180;
-            const marker = this.find('marker');
-            marker?.setAttribute('cx', String(100 - 90 * Math.cos(radians)));
-            marker?.setAttribute('cy', String(100 - 90 * Math.sin(radians)));
-            arc?.setAttribute('aria-valuenow', String(Math.round(this.arc)));
-            arc?.setAttribute('aria-valuetext', describeSun(sun));
-            this.text('preview', describeSun(sun));
+            this.pointed = true;
+            this.showSun();
         };
         arc?.addEventListener('mousemove', event => { const angle = at(event); if (angle !== undefined) point(angle); });
         arc?.addEventListener('click', event => {
@@ -124,6 +123,25 @@ export class ClockView {
         });
     }
 
+    /** The sun on the arc, with what would be saved beside it. */
+    private showSun(): void {
+        const sun = sunAt(this.arc);
+        const radians = this.arc * Math.PI / 180;
+        const across = Math.cos(radians), up = Math.sin(radians);
+        const marker = this.find('marker');
+        marker?.setAttribute('cx', String(100 - 90 * across));
+        marker?.setAttribute('cy', String(100 - 90 * up));
+        const label = `${describeSun(sun)} · ${compareWithEstimate(this.now(), sun)}`;
+        // Inside the arc, next to the sun, without running off either side.
+        const preview = this.find('preview');
+        preview?.setAttribute('x', String(Math.min(150, Math.max(50, 100 - 68 * across))));
+        preview?.setAttribute('y', String(Math.min(92, Math.max(24, 100 - 68 * up))));
+        this.text('preview', label);
+        const arc = this.find('arc');
+        arc?.setAttribute('aria-valuenow', String(Math.round(this.arc)));
+        arc?.setAttribute('aria-valuetext', label);
+    }
+
     private async saveName(): Promise<void> {
         const input = this.find<HTMLInputElement>('place');
         const position = this.current();
@@ -146,6 +164,7 @@ export class ClockView {
         const time = new Date(this.now()).toISOString();
         try {
             await this.history.add({ id: `${time}|${Math.random().toString(36).slice(2)}`, time, location: reading.location, longitude: reading.longitude, latitude: reading.latitude, ...(name ? { name } : {}), ...sun });
+            if (name) this.name = name;
             this.text('status', `Saved ${describeSun(sun)}.`);
         } catch { this.text('status', 'Could not save the measure. Please retry.'); }
         await this.reload();
@@ -175,7 +194,7 @@ export class ClockView {
             const container = element('div'); container.className = 'clock-row';
             const content = element('div'); content.className = 'clock-row-content';
             content.append(
-                element('strong', `${describeSun(row)} · ${compareWithEstimate(row)}`),
+                element('strong', `${describeSun(row)} · ${compareWithEstimate(Date.parse(row.time), row)}`),
                 element('small', [utc(row.time), measureName(row, this.places), row.location, row.longitude, row.latitude].filter(Boolean).join(' · ')),
             );
             const button = element('button', 'Delete') as HTMLButtonElement;
