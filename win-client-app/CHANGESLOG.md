@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Add a macOS app for Apple silicon with macOS 15 or later.
 - Add a command that writes the public update manifest for GitHub releases.
-- Add an Angler layout that records game-log loot with UTC time and radar location.
+- Add a Fishing layout that records caught fish with UTC time, radar location, and place names you choose.
+- Add a Fish Catalog layout that lists the Entropia Nexus fish with your Fishing catches, search, and filters.
+- Add a Clock layout that records the sun's height at your radar position to estimate the in-game time.
 - Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
 - Save Crafting scan captures and OCR diagnostic reports locally.
 - Show a drag cursor over the areas that move an overlay.

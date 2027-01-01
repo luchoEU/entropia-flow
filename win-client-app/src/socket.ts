@@ -1,4 +1,5 @@
-import { ANGLER_LAYOUT_ID, AnglerHistory, AnglerTracker } from './angler';
+import { CLOCK_LAYOUT_ID } from './clock';
+import { AnglerHistory, AnglerTracker, tracksCatches } from './angler';
 import { layoutSettingChange } from './layoutManagementActions';
 import { MINING_RESOURCES_ID, MiningLootTracker } from './miningResources';
 import { MAP_LAYOUT_ID } from './miningMap';
@@ -644,9 +645,9 @@ async function sendDesktopPaths(): Promise<void> {
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
     if (type === 'used-layouts' && Array.isArray(payload)) {
         const trackSession = payload.includes('entropiaflow.mining') || payload.includes('entropiaflow.client.mining');
-        const trackAngler = payload.includes(ANGLER_LAYOUT_ID);
+        const trackAngler = tracksCatches(payload);
         anglerTracker.setActive(trackAngler);
-        miningSessionObserver.setActive(trackSession || trackAngler || payload.includes(MAP_LAYOUT_ID) || payload.includes(MINING_RESOURCES_ID), trackSession);
+        miningSessionObserver.setActive(trackSession || trackAngler || payload.includes(CLOCK_LAYOUT_ID) || payload.includes(MAP_LAYOUT_ID) || payload.includes(MINING_RESOURCES_ID), trackSession);
     }
     if (!allowRelayDestination(operatingMode, to)) {
         const candidate = type === 'register-overlay' ? openingTraces.get(payload?.overlayId) : undefined;

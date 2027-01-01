@@ -675,7 +675,7 @@ describe('default stream layouts', () => {
         expect(exported).not.toHaveProperty('parameters')
         expect(imported).toMatchObject({ readonly: true, stared: true, name: 'Minimal' })
     })
-    it('provides Angler under the fishing role with its specification', () => {
+    it('provides Fishing under the fishing role with its specification', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -688,15 +688,34 @@ describe('default stream layouts', () => {
         // ASSERT
         // ============================================================================
         expect(layout.roles).toEqual(['fishing'])
+        expect(layout.name).toBe('Fishing')
         expect(layout.htmlTemplate).toContain('data-angler-list')
+        expect(layout.htmlTemplate).toContain('data-angler-place')
         expect(layout.layoutSpecification).toContain('UTC date and time')
+    })
+
+    it('provides Fish Catalog under the fishing role with its specification', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = createInitialStreamState()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const layout = state.layouts['entropiaflow.fish-catalog']
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.roles).toEqual(['fishing'])
+        expect(layout.htmlTemplate).toContain('data-fish-list')
+        expect(layout.layoutSpecification).toContain('https://api.entropianexus.com/fishes')
     })
 
     it('creates the same built-in layouts for a fresh runtime', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.inventory-change', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.angler', 'entropiaflow.fish-catalog', 'entropiaflow.clock', 'entropiaflow.inventory-change', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
 
         // ============================================================================
         // ACT
