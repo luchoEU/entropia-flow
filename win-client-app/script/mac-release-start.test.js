@@ -27,7 +27,6 @@ describe('macOS release installation', () => {
         // ASSERT
         // ============================================================================
         expect(fs.readlinkSync(path.join(runtime, '.storage'))).toBe(path.join(home, 'Documents', 'Entropia Flow', 'storage'));
-        expect(fs.readFileSync(path.join(runtime, 'launch-editor'), 'utf8')).toContain(path.join(runtime, 'node', 'node'));
         expect(fs.existsSync(path.join(payload, '.storage'))).toBe(false);
     });
 

@@ -1,24 +1,22 @@
-type OverlayRequest = { overlayId: string; layoutId: string; initialState?: Record<string, string>; prepared?: boolean };
-
 /** Tracks active layouts across restored and newly opened overlay windows. */
 class WindowLayoutRegistry {
     private readonly layouts: Record<number, string> = {};
     private readonly overlayIds: Record<number, string> = {};
     private readonly focused: Record<number, number> = {};
     private readonly opened: Record<number, number> = {};
-    private readonly reservations = new Map<string, { layoutId: string; overlayId?: string; initialState?: Record<string, string>; prepared?: boolean }>();
+    private readonly reservations = new Map<string, { layoutId: string; overlayId?: string; initialState?: Record<string, string> }>();
     private sequence = 0;
-    constructor(private readonly send: (ids: string[]) => void, private readonly sendOverlays: (items: OverlayRequest[]) => void = () => {}) {}
+    constructor(private readonly send: (ids: string[]) => void, private readonly sendOverlays: (items: { overlayId: string; layoutId: string; initialState?: Record<string, string> }[]) => void = () => {}) {}
     private layoutIds(): string[] { return Array.from(new Set([...Object.values(this.layouts), ...[...this.reservations.values()].map(item => item.layoutId)])); }
     publish(): void {
         this.send(this.layoutIds());
-        this.sendOverlays([...Object.keys(this.layouts).map(Number).filter(pid => this.overlayIds[pid] && !this.layouts[pid].startsWith('entropiaflow.client.')).map(pid => ({ overlayId: this.overlayIds[pid], layoutId: this.layouts[pid] })), ...[...this.reservations.values()].filter((item): item is OverlayRequest => !!item.overlayId && !item.layoutId.startsWith('entropiaflow.client.'))]);
+        this.sendOverlays([...Object.keys(this.layouts).map(Number).filter(pid => this.overlayIds[pid] && !this.layouts[pid].startsWith('entropiaflow.client.')).map(pid => ({ overlayId: this.overlayIds[pid], layoutId: this.layouts[pid] })), ...[...this.reservations.values()].filter((item): item is { overlayId: string; layoutId: string; initialState?: Record<string, string> } => !!item.overlayId && !item.layoutId.startsWith('entropiaflow.client.'))]);
     }
-    reserveMany(items: { launchId: string; layoutId: string; overlayId?: string; initialState?: Record<string, string>; prepared?: boolean }[]): void {
+    reserveMany(items: { launchId: string; layoutId: string; overlayId?: string; initialState?: Record<string, string> }[]): void {
         if (!items.length) return;
-        for (const { launchId, layoutId, overlayId, initialState, prepared } of items) this.reservations.set(launchId, { layoutId, overlayId, ...(initialState ? { initialState } : {}), ...(prepared ? { prepared } : {}) });
+        for (const { launchId, layoutId, overlayId, initialState } of items) this.reservations.set(launchId, { layoutId, overlayId, ...(initialState ? { initialState } : {}) });
         this.send(this.layoutIds());
-        this.sendOverlays(items.filter((item): item is typeof item & { overlayId: string } => !!item.overlayId && !item.layoutId.startsWith('entropiaflow.client.')).map(({ overlayId, layoutId, initialState, prepared }) => ({ overlayId, layoutId, ...(initialState ? { initialState } : {}), ...(prepared ? { prepared } : {}) })));
+        this.sendOverlays(items.filter((item): item is { launchId: string; overlayId: string; layoutId: string; initialState?: Record<string, string> } => !!item.overlayId && !item.layoutId.startsWith('entropiaflow.client.')).map(({ overlayId, layoutId, initialState }) => ({ overlayId, layoutId, ...(initialState ? { initialState } : {}) })));
     }
     cancelReservation(launchId: string): boolean {
         if (!this.reservations.delete(launchId)) return false;
@@ -29,8 +27,6 @@ class WindowLayoutRegistry {
         const changed = this.layouts[pid] !== layoutId || this.overlayIds[pid] !== overlayId;
         if (this.opened[pid] === undefined) this.opened[pid] = ++this.sequence;
         this.layouts[pid] = layoutId;
-        // The shown window now stands for what was prepared for it.
-        for (const [launchId, item] of this.reservations) if (item.prepared && item.overlayId === overlayId) this.reservations.delete(launchId);
         if (overlayId) this.overlayIds[pid] = overlayId; else delete this.overlayIds[pid];
         if (!changed) return;
         this.send(this.layoutIds());

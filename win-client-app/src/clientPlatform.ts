@@ -52,19 +52,10 @@ class WindowsRelayPlatform implements RelayPlatform {
     async stop(): Promise<void> { await this.process.exec(`taskkill /IM ${RELAY_NAME}.exe /F`); }
 }
 
-function quoteShell(value: string): string { return `'${value.replace(/'/g, "'\\''")}'`; }
-
-/** Each Mac editor is a separate app identity so accessibility tools can target it. */
-async function openMacEditorWindow(url: string, options: Neutralino.window.WindowOptions): Promise<void> {
-    const root = NL_PATH.replace(/\/+$/, '');
-    const command = [ `${root}/launch-editor`, root, url, JSON.stringify(options), String(Date.now()) ].map(quoteShell).join(' ');
-    await Neutralino.os.spawnProcess(command);
-}
-
+/** A Mac overlay reports a close request, so its page can save before leaving. */
 async function openOverlayWindow(os: string, options: Neutralino.window.WindowOptions,
-    mac: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>,
-    native: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>, url = '/streamView.html'): Promise<void> {
-    await (os === 'Darwin' ? mac : native)(url, os === 'Darwin' ? { ...options, exitProcessOnClose: false } : options);
+    create: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>, url = '/streamView.html'): Promise<void> {
+    await create(url, os === 'Darwin' ? { ...options, exitProcessOnClose: false } : options);
 }
 
 function createOverlayTitleUpdater(os: string, setTitle: (title: string) => Promise<void>) {
@@ -78,13 +69,7 @@ function createOverlayTitleUpdater(os: string, setTitle: (title: string) => Prom
     };
 }
 
-/** The Mac helper handles SIGUSR1 on the main queue after application cleanup. */
-async function closeEditorWindow(os: string, pid: number, cleanup: () => Promise<void>, terminate: (command: string) => Promise<void>, nativeExit: () => Promise<void>): Promise<void> {
-    if (os === 'Darwin' && (!Number.isSafeInteger(pid) || pid <= 1)) throw new Error('Invalid editor process ID');
-    await cleanup();
-    if (os === 'Darwin') await terminate(`/bin/kill -USR1 -- ${pid}`);
-    else await nativeExit();
-}
+function quoteShell(value: string): string { return `'${value.replace(/'/g, "'\\''")}'`; }
 
 class MacRelayPlatform implements RelayPlatform {
     private processId?: number;
@@ -109,5 +94,5 @@ function accountWorkerCommand(selected: RelayPlatform = platform): string {
     return `${typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? quoteShell(selected.relayPath()) : `"${selected.relayPath()}"`} --account-worker`;
 }
 
-export { MacRelayPlatform, WindowsRelayPlatform, accountWorkerCommand, createOverlayTitleUpdater, closeEditorWindow, openMacEditorWindow, openOverlayWindow, platform };
+export { MacRelayPlatform, WindowsRelayPlatform, accountWorkerCommand, createOverlayTitleUpdater, openOverlayWindow, platform };
 export type { RelayPlatform, ProcessAPI };

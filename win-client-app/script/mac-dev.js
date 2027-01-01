@@ -4,7 +4,8 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { publishMainApp } = require('./mac-executable');
 const { runtimePath, migrateRuntime, migrateAppStorage } = require('./mac-runtime');
-const { client, run, quoteShell, writeEditorLauncher, buildMacRuntime } = require('./mac-build');
+const { HOST, client, run, buildMacRuntime } = require('./mac-build');
+const quoteShell = value => `'${value.replace(/'/g, "'\\''")}'`;
 
 if (process.platform !== 'darwin') throw new Error('The Mac development client must be built on macOS');
 const legacy = path.join(client, '.mac-dev');
@@ -33,18 +34,14 @@ try {
     migrateRuntime(legacy, output);
     migrateAppStorage(os.homedir(), output);
     buildMacRuntime(output, { development: true, prepareOcr: prepareDevelopmentOcr });
-    writeEditorLauncher(output, process.execPath);
-    const architecture = process.arch === 'arm64' ? 'arm64' : 'x64';
-    const binaryName = `neutralino-mac_${architecture}`;
     publishMainApp({
-        source: path.join(client, 'bin', binaryName),
+        source: path.join(output, 'bin', HOST),
         app: path.join(output, 'Entropia Flow Dev.app'),
-        name: binaryName,
-        plist: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev</string><key>CFBundleName</key><string>Entropia Flow Dev</string><key>CFBundleExecutable</key><string>${binaryName}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>\n`,
-        binary: path.join(output, 'bin', binaryName),
+        name: HOST,
+        plist: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev</string><key>CFBundleName</key><string>Entropia Flow Dev</string><key>CFBundleExecutable</key><string>${HOST}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>Entropia Flow uses the microphone for voice conversations when you start voice.</string></dict></plist>\n`,
     });
     console.log(`Mac development build completed in ${((Date.now() - started) / 1000).toFixed(1)} seconds.`);
     if (!process.argv.includes('--build-only')) {
-        run('open', ['-g', '-n', '-a', path.join(output, 'Entropia Flow Dev.app'), '--env', `DYLD_INSERT_LIBRARIES=${path.join(output, 'bin', 'mac-menu.dylib')}`, '--args', '--load-dir-res', `--path=${output}`], output);
+        run('open', ['-g', '-n', '-a', path.join(output, 'Entropia Flow Dev.app'), '--args', `--path=${output}`, '--url=/mac-dev.html'], output);
     }
 } catch (error) { console.error('Mac development build failed:', error.message); process.exitCode = 1; }

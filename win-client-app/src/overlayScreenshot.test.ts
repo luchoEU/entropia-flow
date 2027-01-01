@@ -120,13 +120,13 @@ describe('overlay screenshots', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const capture = await captureOverlayScreenshot('hunt', undefined, one, 'Windows', 'C:\\Program Files\\Flow', exec);
+        const capture = await captureOverlayScreenshot('hunt', undefined, one, 'Windows', 'C:\\Program Files\\Flow', exec, undefined, async () => 7001);
         const invalid = await captureOverlayScreenshot('hunt', undefined, one, 'Windows', 'C:\\%PATH%', exec);
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(capture).toMatchObject({ overlayId: 'first', data: 'cG5n' });
-        expect(exec).toHaveBeenCalledWith('"C:\\Program Files\\Flow\\relay\\EntropiaFlowClient-relay.exe" --capture-overlay 42');
+        expect(exec).toHaveBeenCalledWith('"C:\\Program Files\\Flow\\relay\\EntropiaFlowClient-relay.exe" --capture-overlay 7001');
         expect(invalid).toEqual({ error: 'Overlay capture path is invalid.' });
         expect(exec).toHaveBeenCalledTimes(1);
     });

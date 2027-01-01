@@ -15,11 +15,10 @@ import (
 const resizeMinimum = 60
 
 var (
-	resizeUser32       = syscall.NewLazyDLL("user32.dll")
-	resizeAsyncKey     = resizeUser32.NewProc("GetAsyncKeyState")
-	resizeMetrics      = resizeUser32.NewProc("GetSystemMetrics")
-	resizeDpiContext   = resizeUser32.NewProc("SetThreadDpiAwarenessContext")
-	resizeFindWindowEx = resizeUser32.NewProc("FindWindowExW")
+	resizeUser32     = syscall.NewLazyDLL("user32.dll")
+	resizeAsyncKey   = resizeUser32.NewProc("GetAsyncKeyState")
+	resizeMetrics    = resizeUser32.NewProc("GetSystemMetrics")
+	resizeDpiContext = resizeUser32.NewProc("SetThreadDpiAwarenessContext")
 )
 
 func resizeButtonPressed() bool {
@@ -31,25 +30,9 @@ func resizeButtonPressed() bool {
 	return state&0x8000 != 0
 }
 
-// The visible top-level window of the overlay process that sent the request.
-func resizeWindow(pid int) win.HWND {
-	var after uintptr
-	for {
-		after, _, _ = resizeFindWindowEx.Call(0, after, 0, 0)
-		if after == 0 {
-			return 0
-		}
-		var owner uint32
-		win.GetWindowThreadProcessId(win.HWND(after), &owner)
-		if int(owner) == pid && win.IsWindowVisible(win.HWND(after)) {
-			return win.HWND(after)
-		}
-	}
-}
-
 // dragResizeWindow follows the pointer until the button is released. Size and position
 // are set in one call, so a locked resize never shows an intermediate shape.
-func dragResizeWindow(done <-chan struct{}, pid int, edges string, locked bool) error {
+func dragResizeWindow(done <-chan struct{}, handle int, edges string, locked bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// Use physical pixels for this thread only; scanner captures keep their own setting.
@@ -57,8 +40,8 @@ func dragResizeWindow(done <-chan struct{}, pid int, edges string, locked bool) 
 		previous, _, _ := resizeDpiContext.Call(^uintptr(3)) // per monitor aware v2
 		defer resizeDpiContext.Call(previous)
 	}
-	hwnd := resizeWindow(pid)
-	if hwnd == 0 {
+	hwnd := win.HWND(handle)
+	if handle <= 0 || !win.IsWindowVisible(hwnd) || !clientWindow(hwnd) {
 		return fmt.Errorf("overlay window not found")
 	}
 	var rect win.RECT

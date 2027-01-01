@@ -7,7 +7,6 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { flushWindowMessages, receiveUpdates, sendMessageToMain, sendOverviewRequest } from './messages';
 import { STORE_SETTINGS } from './const';
 import { readClientSettings } from './clientSettings';
-import { closeEditorWindow } from './clientPlatform';
 import { editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { CloneOutcomeUnknown, OverviewClone, overlayCloneSwitchKey } from './overviewClone';
 import { initMacMenu, currentMacSession } from './macMenu';
@@ -52,13 +51,12 @@ async function closeThisEditor(): Promise<void> {
     if (closingEditor) return;
     closingEditor = true;
     try {
-        await closeEditorWindow(NL_OS, Number(NL_PID), async () => {
-            const voice = stopVoice;
-            cleanupEditor();
-            await voice?.settled();
-            await overviewCloseNotice;
-            await flushWindowMessages();
-        }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
+                const voice = stopVoice;
+        cleanupEditor();
+        await voice?.settled();
+        await overviewCloseNotice;
+        await flushWindowMessages();
+        await Neutralino.app.exit();
     } catch (error) { closingEditor = false; throw error; }
 }
 

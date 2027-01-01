@@ -87,7 +87,7 @@ The client build generates its supported source target map from registered built
 
 The Mac client runs its control host in the background and opens the layout chooser or restores previously open overlays. Settings, management, overlay, overview, and conversation windows expose client commands under the **Entropia Flow** menu. The status-bar menu remains available when no overlays are open. **Exit** closes the whole Mac client; closing an individual window closes only that window. The development launcher loads the native menu integration into each app and disables commands when the main client is unavailable.
 
-Layout overview, conversation, and overlay windows use individual macOS app identities, so computer-use tools can select each window separately from the control window. Their app bundles may be reused after the windows close; they share the development client's data and services. A small native supervisor tracks each window until it exits, releasing its reserved identity; if supervision is interrupted, the reservation is retained to prevent reuse while the window may still be running.
+All windows belong to one app process (the Tauri host in `src-tauri`). Each overlay window's title names its layout, so computer-use tools can select it separately. Building needs Rust (`cargo`) in addition to Go and Swift.
 
 When switching roles, eligible overlay windows can be reloaded to show the incoming role's saved overlays. The client saves the outgoing group first and restores each incoming overlay's own state and geometry; extra windows are closed or opened as needed. Editor windows and incomplete records use the ordinary close-and-open path.
 

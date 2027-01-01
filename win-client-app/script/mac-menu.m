@@ -1,11 +1,8 @@
 #import <AppKit/AppKit.h>
-#import "mac-bundle.h"
 #import <WebKit/WebKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <signal.h>
-#include <unistd.h>
 #import <objc/runtime.h>
-#import <objc/message.h>
 
 static WKWebView *findWebView(NSView *view) {
     if ([view isKindOfClass:[WKWebView class]]) return (WKWebView *)view;
@@ -13,38 +10,14 @@ static WKWebView *findWebView(NSView *view) {
     return nil;
 }
 
-// Neutralino's close delegate synchronously dispatches to the main queue even
-// when AppKit invokes it there. Route close requests to the existing cleanup.
-static BOOL flowWindowShouldClose(id delegate, SEL selector, id sender) {
-    if ([sender isKindOfClass:[NSWindow class]]) {
-        WKWebView *view = findWebView([(NSWindow *)sender contentView]);
-        if (view) {
-            [view evaluateJavaScript:@"window.__flowNativeQuit && window.__flowNativeQuit()" completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
-            return NO;
-        }
-    }
-    struct objc_super parent = { delegate, class_getSuperclass(object_getClass(delegate)) };
-    return ((BOOL (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&parent, selector, sender);
+// The hidden main page is the only one not opened for a visible window.
+static BOOL isMainView(WKWebView *view) {
+    NSString *path = view.URL.path;
+    return [path isEqualToString:@"/mac-dev.html"] || [path isEqualToString:@"/index.html"];
 }
-
-static void (*originalSetDelegate)(id, SEL, id);
-static void flowSetDelegate(id window, SEL selector, id delegate) {
-    if (delegate && [delegate respondsToSelector:@selector(windowShouldClose:)]) {
-        Class base = object_getClass(delegate);
-        if ([NSStringFromClass(base) hasPrefix:@"FlowClose_"]) { originalSetDelegate(window, selector, delegate); return; }
-        NSString *name = [@"FlowClose_" stringByAppendingString:NSStringFromClass(base)];
-        Class subclass = NSClassFromString(name);
-        if (!subclass) {
-            subclass = objc_allocateClassPair(base, name.UTF8String, 0);
-            if (subclass) {
-                Method method = class_getInstanceMethod(base, @selector(windowShouldClose:));
-                class_addMethod(subclass, @selector(windowShouldClose:), (IMP)flowWindowShouldClose, method_getTypeEncoding(method));
-                objc_registerClassPair(subclass);
-            }
-        }
-        if (subclass) object_setClass(delegate, subclass);
-    }
-    originalSetDelegate(window, selector, delegate);
+static WKWebView *mainWebView(void) {
+    for (NSWindow *window in NSApp.windows) { WKWebView *view = findWebView(window.contentView); if (view && isMainView(view)) return view; }
+    return nil;
 }
 
 @interface FlowMenu : NSObject <WKScriptMessageHandler, UNUserNotificationCenterDelegate>
@@ -83,9 +56,9 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
         }];
     }];
 }
+// Menu commands belong to the focused window; the main page handles them otherwise.
 - (WKWebView *)webView {
-    for (NSWindow *window in NSApp.windows) { WKWebView *view = findWebView(window.contentView); if (view) return view; }
-    return nil;
+    return findWebView(NSApp.keyWindow.contentView) ?: mainWebView();
 }
 - (void)command:(NSMenuItem *)item {
     WKWebView *view = [self webView];
@@ -93,8 +66,10 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
     NSString *source = [NSString stringWithFormat:@"window.__flowMenuCommand && window.__flowMenuCommand('%@')", item.representedObject];
     [view evaluateJavaScript:source completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
 }
+- (WKWebView *)mainView { return mainWebView(); }
+// Quitting leaves the client, whichever window has the focus.
 - (void)nativeQuit {
-    WKWebView *view = [self webView];
+    WKWebView *view = [self mainView];
     if (!view) { NSBeep(); return; }
     [view evaluateJavaScript:@"window.__flowNativeQuit && window.__flowNativeQuit()" completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
 }
@@ -128,8 +103,8 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
     editRoot.submenu = edit; [bar addItem:editRoot];
 }
 - (void)publicationTick:(NSTimer *)timer {
-    if (!FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier) || self.publicationTickPending) return;
-    WKWebView *view = [self webView];
+    if (self.publicationTickPending) return;
+    WKWebView *view = mainWebView();
     if (!view) return;
     self.publicationTickPending = YES;
     [view evaluateJavaScript:@"window.__flowNativePublicationTick && window.__flowNativePublicationTick()" completionHandler:^(id value, NSError *error) {
@@ -138,20 +113,12 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
 }
 - (void)refresh:(NSTimer *)timer {
     [self install];
-    if (FlowIsOverlayBundle(NSBundle.mainBundle.bundleIdentifier)) {
-        for (NSWindow *window in NSApp.windows) {
-            if (findWebView(window.contentView) && window.title.length) {
-                NSMenuItem *applicationMenu = NSApp.mainMenu.itemArray.firstObject;
-                if (applicationMenu && ![applicationMenu.title isEqualToString:window.title]) applicationMenu.title = window.title;
-                break;
-            }
-        }
-    }
     WKWebView *view = [self webView];
     if (!view) { for (NSMenuItem *item in self.commands) item.enabled = NO; return; }
-    if (FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier) && self.notificationView != view) {
-        [view.configuration.userContentController addScriptMessageHandler:self name:@"flowNotifications"];
-        self.notificationView = view;
+    WKWebView *main = mainWebView();
+    if (main && self.notificationView != main) {
+        [main.configuration.userContentController addScriptMessageHandler:self name:@"flowNotifications"];
+        self.notificationView = main;
         @try { UNUserNotificationCenter.currentNotificationCenter.delegate = self; } @catch (NSException *exception) { /* Report failure when a notification is requested. */ }
     }
     [view evaluateJavaScript:@"window.__flowMenuState || null" completionHandler:^(id value, NSError *error) {
@@ -169,21 +136,10 @@ static void flowTerminate(id app, SEL selector, id sender) {
     else NSBeep();
 }
 
-__attribute__((constructor)) static void flowMenuStart(void) {
-    Method setDelegate = class_getInstanceMethod([NSWindow class], @selector(setDelegate:));
-    originalSetDelegate = (void (*)(id, SEL, id))method_setImplementation(setDelegate, (IMP)flowSetDelegate);
-    // Shared client cleanup finishes before SIGUSR1. Neutralino's process
-    // finalizer drains an invalid tray pool, so bypass finalizers on exit.
-    signal(SIGUSR1, SIG_IGN);
-    static dispatch_source_t shutdownSource;
-    shutdownSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
-    dispatch_source_set_event_handler(shutdownSource, ^{ _exit(0); });
-    dispatch_resume(shutdownSource);
+void flow_mac_menu_start(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         flowController = [FlowMenu new];
-        // Neutralino installs its own SIGINT/SIGTERM handlers during startup.
-        // Replace them once its main loop is running and route shutdown through
-        // the client before using SIGUSR1 to exit without its unsafe cleanup.
+        // Route shutdown signals through the client's cleanup.
         static dispatch_source_t interruptSource, terminateSource;
         signal(SIGINT, SIG_IGN);
         signal(SIGTERM, SIG_IGN);
@@ -196,13 +152,11 @@ __attribute__((constructor)) static void flowMenuStart(void) {
         Method terminate = class_getInstanceMethod([NSApplication class], @selector(terminate:));
         class_replaceMethod([NSApplication class], @selector(terminate:), (IMP)flowTerminate, method_getTypeEncoding(terminate));
         [NSTimer scheduledTimerWithTimeInterval:0.5 target:flowController selector:@selector(refresh:) userInfo:nil repeats:YES];
-        if (FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier)) {
-            // Background timer delivery is required for stream publication, but
-            // the activity still permits the machine to sleep while idle.
-            static id publicationActivity;
-            publicationActivity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Continuous stream publication"];
-            NSTimer *ticker = [NSTimer timerWithTimeInterval:0.025 target:flowController selector:@selector(publicationTick:) userInfo:nil repeats:YES];
-            [NSRunLoop.mainRunLoop addTimer:ticker forMode:NSRunLoopCommonModes];
-        }
+        // Background timer delivery is required for stream publication, but
+        // the activity still permits the machine to sleep while idle.
+        static id publicationActivity;
+        publicationActivity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Continuous stream publication"];
+        NSTimer *ticker = [NSTimer timerWithTimeInterval:0.025 target:flowController selector:@selector(publicationTick:) userInfo:nil repeats:YES];
+        [NSRunLoop.mainRunLoop addTimer:ticker forMode:NSRunLoopCommonModes];
     });
 }

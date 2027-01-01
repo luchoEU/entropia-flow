@@ -95,7 +95,8 @@ function isBundledDefinitionFormula(source: string): boolean {
         (source.length === 10684 && (first >>> 0) === 3277833496 && (second >>> 0) === 817587216) ||
         (source.length === 10717 && (first >>> 0) === 1701940749 && (second >>> 0) === 4166563933) ||
         (source.length === 10753 && (first >>> 0) === 1742494703 && (second >>> 0) === 848932075) ||
-        (source.length === 10931 && (first >>> 0) === 3464713889 && (second >>> 0) === 1110921097);
+        (source.length === 10931 && (first >>> 0) === 3464713889 && (second >>> 0) === 1110921097) ||
+        (source.length === 10940 && (first >>> 0) === 4017949261 && (second >>> 0) === 1574766429);
 }
 
 function isDefinitionFamily(layouts: StreamSavedLayoutSet, id: string): boolean {
@@ -333,8 +334,6 @@ class StreamDataBuilder {
     private _overlayInstances: Record<string, OverlayInstance> = {}
     private readonly _overlayActionBusy = new Map<string, string>()
     private _activeOverlays = new Set<string>()
-    /** Active only in memory, for a window that is not shown yet. */
-    private _preparedOverlays = new Set<string>()
     private _overlaySessionState = new Map<string, Record<string, string | null>>()
     private _overlayWrites: Promise<void> = Promise.resolve()
     private readonly _overlayDiagnostics = new DiagnosticQueue('overlay-mutation')
@@ -510,14 +509,13 @@ class StreamDataBuilder {
 
     public registerOverlay(id: string, definitionId: string, initialState?: Record<string, string>): Promise<void> {
         const active = this._overlayInstances[id]
-        if (!this._overlayTransitions.has(id) && this._activeOverlays.has(id) && !this._preparedOverlays.has(id) && active?.definitionId === definitionId) return Promise.resolve()
+        if (!this._overlayTransitions.has(id) && this._activeOverlays.has(id) && active?.definitionId === definitionId) return Promise.resolve()
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
         const result = this.mutateOverlay(async step => {
             const layout = this._builderState.layouts?.[definitionId] ?? this.clientOverlayDefinition(definitionId);
             if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
             await this.prepareLayoutSources(undefined, new Set([definitionId]));
-            // A prepared overlay has nothing saved yet.
-            const loaded = this._preparedOverlays.delete(id) ? undefined : this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
+            const loaded = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
             const existing = loaded ? { ...loaded, state: Object.fromEntries(Object.entries(loaded.state).filter(([key]) => key !== 'layoutActionBusy')) } : undefined;
             if (existing?.definitionId === definitionId) { await this.ensureConversation(existing.state.conversationTarget); this._overlayInstances[id] = existing; this._overlaySessionState.set(id, {}); this._activeOverlays.add(id); this._isDirty = true; return; }
             const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
@@ -538,20 +536,6 @@ class StreamDataBuilder {
         })
     }
 
-    /** Calculate a window's data before it is shown, without saving overlay state. */
-    public prepareOverlay(id: string, definitionId: string): Promise<void> {
-        return this.mutateOverlay(async () => {
-            if (!id || !this._builderState.layouts?.[definitionId]) throw new Error('Overlay definition is unavailable');
-            await this.prepareLayoutSources(undefined, new Set([definitionId]));
-            if (this._overlayInstances[id]) return;
-            this._overlayInstances[id] = { definitionId, state: {}, backgroundType: 0 };
-            this._preparedOverlays.add(id);
-            this._overlaySessionState.set(id, {});
-            this._activeOverlays.add(id);
-            this._isDirty = true;
-        }, 'register');
-    }
-
     public overviewOverlayState(id: string, definitionId: string): Record<string, unknown> | undefined {
         const overlay = this._overlayInstances[id];
         if (!this._activeOverlays.has(id) || !overlay || overlay.definitionId !== definitionId) return undefined;
@@ -568,7 +552,7 @@ class StreamDataBuilder {
         }
     }
 
-    public unregisterOverlay(id: string): void { if (this._preparedOverlays.delete(id)) delete this._overlayInstances[id]; this._overlaySessionState.delete(id); this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
+    public unregisterOverlay(id: string): void { this._overlaySessionState.delete(id); this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
 
     private clientOverlayDefinition(id: string): StreamSavedLayout | undefined {
         const client = (this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts).find(layout => layout.id === id);

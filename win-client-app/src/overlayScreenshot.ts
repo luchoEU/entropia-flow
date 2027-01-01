@@ -186,6 +186,7 @@ export async function captureOverlayScreenshot(
     layoutId: string, overlayId: string | undefined,
     instances: (layoutId: string) => Instance[], os: string, root: string,
     exec: (command: string) => Promise<CommandResult>, macCapture?: (target: Instance, layoutId: string) => Promise<string>,
+    windowHandle?: (pid: number) => Promise<number>,
 ): Promise<OverlayScreenshotResult | { error: string; overlays?: string[] }> {
     if (!layoutId || typeof layoutId !== 'string' || (overlayId !== undefined && typeof overlayId !== 'string')) return { error: 'Invalid overlay selection.' };
     const candidates = instances(layoutId);
@@ -193,7 +194,7 @@ export async function captureOverlayScreenshot(
     if (!selected.length) return { error: 'No matching open overlay is available.' };
     if (selected.length !== 1) return { error: 'Multiple overlays match; choose an overlay ID.', overlays: selected.map(item => item.overlayId) };
     const target = selected[0];
-    if (!Number.isSafeInteger(target.pid) || target.pid <= 1) return { error: 'Overlay process is unavailable.' };
+    if (!Number.isSafeInteger(target.pid) || target.pid <= 1) return { error: 'Overlay window is unavailable.' };
     let command: string;
     if (os === 'Darwin') {
         if (!macCapture) return { error: 'Overlay capture is unavailable.' };
@@ -207,7 +208,9 @@ export async function captureOverlayScreenshot(
     else if (os === 'Windows') {
         const path = root.replace(/\//g, '\\').replace(/\\+$/, '') + '\\' + RELAY_PATH;
         if (!/^(?:[A-Za-z]:\\|\\\\)/.test(path) || /["%!?\r\n]/.test(path)) return { error: 'Overlay capture path is invalid.' };
-        command = `"${path}" --capture-overlay ${target.pid}`;
+        const handle = await windowHandle?.(target.pid).catch(() => undefined);
+        if (!Number.isSafeInteger(handle) || handle! <= 0) return { error: 'Overlay window is unavailable.' };
+        command = `"${path}" --capture-overlay ${handle}`;
     } else return { error: 'Overlay screenshots are unavailable on this platform.' };
     let result: CommandResult;
     try { result = await exec(command); }

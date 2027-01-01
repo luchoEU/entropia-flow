@@ -3,11 +3,10 @@ import { clientVersion } from "./const";
 import { developmentClient } from "./buildMode";
 import { Socket } from "./socket";
 import { Updater } from "./updater";
-import { openNewWindow, openSettingsWindow } from "./windows";
+import { openGameWindow, openSettingsWindow } from "./windows";
 import { openNewOverlay } from "./newOverlay";
 import { accountNeedsSignIn } from './accountControls';
 import { trayIcon, trayMenuItems } from './trayMenu';
-import { closeEditorWindow } from './clientPlatform';
 
 let showSignIn = false;
 let trayUpdates = Promise.resolve();
@@ -47,7 +46,7 @@ async function onTrayMenuItemClicked(event: any) {
             openSettingsWindow();
             break;
         case "NEW":
-            void openNewOverlay('tray', () => openNewWindow());
+            void openNewOverlay('tray', () => openGameWindow());
             break;
         case "VERSION": {
             if (NL_OS !== 'Windows') {
@@ -66,10 +65,8 @@ async function onTrayMenuItemClicked(event: any) {
             break;
         }
         case "QUIT":
-            await closeEditorWindow(NL_OS, Number(NL_PID), () => Socket.exit(), async command => {
-                const result = await Neutralino.os.execCommand(command);
-                if (typeof result.exitCode === 'number' && result.exitCode !== 0) throw new Error('Could not terminate the client process');
-            }, () => Neutralino.app.exit());
+            await Socket.exit();
+            await Neutralino.app.exit();
             break;
     }
 }

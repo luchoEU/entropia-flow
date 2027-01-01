@@ -1,6 +1,5 @@
 import { errorDescription, showPopupError } from './popupDiagnostics';
 import { sendMessageToMain } from './messages';
-import { closeEditorWindow } from './clientPlatform';
 import { windowMessageSortKey } from './directOverlayCommands';
 
 const stateKey = 'mac-menu-state';
@@ -76,10 +75,7 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false, 
         });
     };
     const nativeQuit = singleNativeClose(async () => {
-        const close = closeWindow ?? (() => closeEditorWindow(NL_OS, Number(NL_PID), async () => {}, async command => {
-            const result = await Neutralino.os.execCommand(command);
-            if (typeof result.exitCode === 'number' && result.exitCode !== 0) throw new Error('Could not terminate the client process');
-        }, () => Neutralino.app.exit()));
+        const close = closeWindow ?? (() => Neutralino.app.exit());
         await routeNativeQuit(main, target.__flowMenuState.available, () => target.__flowMenuCommand('QUIT'), close);
     });
     target.__flowNativeQuit = () => {

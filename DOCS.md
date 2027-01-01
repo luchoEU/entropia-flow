@@ -29,10 +29,9 @@ Quick-reference index of all documentation files in the project.
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
 | [spec/mining-map-layout.md](spec/mining-map-layout.md) | Miner radar recognition and local Calypso map layout |
+| [spec/client-native-host.md](spec/client-native-host.md) | Tauri native host for the Windows and macOS clients |
 | [win-client-app/src/newOverlay.ts](win-client-app/src/newOverlay.ts) | Opens a new overlay with the layout menu |
 | [win-client-app/src/newOverlay.test.ts](win-client-app/src/newOverlay.test.ts) | New overlay activation coverage |
-| [win-client-app/src/spareWindow.ts](win-client-app/src/spareWindow.ts) | Hidden spare overlay for New Window and its memory rule |
-| [win-client-app/src/spareWindow.test.ts](win-client-app/src/spareWindow.test.ts) | Spare window memory, fallback, and lifetime coverage |
 | [win-client-app/src/windowsResizeGesture.ts](win-client-app/src/windowsResizeGesture.ts) | Windows overlay edge detection and resize gesture |
 | [win-client-app/src/windowsResizeGesture.test.ts](win-client-app/src/windowsResizeGesture.test.ts) | Windows resize gesture coverage |
 | [win-client-app/relay/resize_frame.go](win-client-app/relay/resize_frame.go) | Overlay size and position for an edge drag |
@@ -40,8 +39,9 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/resize_drag_nonwindows.go](win-client-app/relay/resize_drag_nonwindows.go) | Resize stub for other platforms |
 | [win-client-app/relay/resize_test.go](win-client-app/relay/resize_test.go) | Edge resize size calculation coverage |
 | [win-client-app/src/miningMap.ts](win-client-app/src/miningMap.ts) | Miner map layout, tile navigation, and game-data selection |
-| [win-client-app/src/nativeSocketRecovery.ts](win-client-app/src/nativeSocketRecovery.ts) | Recovery of the main client's native API connection |
-| [win-client-app/src/nativeSocketRecovery.test.ts](win-client-app/src/nativeSocketRecovery.test.ts) | Native API disconnect and reconnect coverage |
+| [win-client-app/src/liveStorage.test.ts](win-client-app/src/liveStorage.test.ts) | Live stream data stays in host memory |
+| [win-client-app/src/nativeSocketRecovery.ts](win-client-app/src/nativeSocketRecovery.ts) | Restart of a stream that failed while native calls were unavailable |
+| [win-client-app/src/nativeSocketRecovery.test.ts](win-client-app/src/nativeSocketRecovery.test.ts) | Stream restart rule coverage |
 | [win-client-app/src/singleInstance.ts](win-client-app/src/singleInstance.ts) | Main client process detection at startup |
 | [win-client-app/src/singleInstance.test.ts](win-client-app/src/singleInstance.test.ts) | Main client process detection coverage |
 | [win-client-app/resources/overlayStartup.js](win-client-app/resources/overlayStartup.js) | Early overlay startup watchdog and progress reporting |
@@ -99,6 +99,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/clock-layout.md](spec/clock-layout.md) | Reference to the Clock layout specification |
 | [chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json) | Built-in Crafting overlay definition |
 | [chrome-extension/src/stream/craftingSession.ts](chrome-extension/src/stream/craftingSession.ts) | Crafting click recording and session totals |
+| [chrome-extension/src/stream/template.test.ts](chrome-extension/src/stream/template.test.ts) | Layout template image address coverage |
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
 | [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Automatic construction screen OCR |
 | [win-client-app/relay/crafting_calibration.go](win-client-app/relay/crafting_calibration.go) | Construction window calibration and bounded reading |
@@ -320,9 +321,24 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation, app signing and failure coverage |
 | [win-client-app/script/mac-runtime.js](win-client-app/script/mac-runtime.js) | Mac runtime location and non-destructive data migration |
 | [win-client-app/script/mac-runtime.test.js](win-client-app/script/mac-runtime.test.js) | Mac runtime migration and conflict coverage |
-| [win-client-app/script/mac-window-supervisor.m](win-client-app/script/mac-window-supervisor.m) | Native macOS window launch and lifetime supervision |
-| [win-client-app/script/mac-editor-launch.js](win-client-app/script/mac-editor-launch.js) | Individually addressable macOS editor and overlay window launcher |
-| [win-client-app/script/mac-editor-launch.test.js](win-client-app/script/mac-editor-launch.test.js) | macOS window identity and launch argument coverage |
+| [win-client-app/src-tauri/src/main.rs](win-client-app/src-tauri/src/main.rs) | Tauri host: page serving, native calls, tray, and lifetime |
+| [win-client-app/src-tauri/src/windows.rs](win-client-app/src-tauri/src/windows.rs) | Tauri host window creation and window calls |
+| [win-client-app/src-tauri/src/storage.rs](win-client-app/src-tauri/src/storage.rs) | One-file-per-key client storage |
+| [win-client-app/src-tauri/src/files.rs](win-client-app/src-tauri/src/files.rs) | Host filesystem calls and error codes |
+| [win-client-app/src-tauri/src/process.rs](win-client-app/src-tauri/src/process.rs) | Host command execution and spawned processes |
+| [win-client-app/src-tauri/src/system.rs](win-client-app/src-tauri/src/system.rs) | Host dialogs, notifications, clipboard, and update manifest |
+| [win-client-app/src-tauri/src/error.rs](win-client-app/src-tauri/src/error.rs) | Host error codes and argument reading |
+| [win-client-app/src-tauri/Cargo.toml](win-client-app/src-tauri/Cargo.toml) | Tauri host dependencies |
+| [win-client-app/src-tauri/tauri.conf.json](win-client-app/src-tauri/tauri.conf.json) | Tauri host configuration |
+| [win-client-app/src-tauri/build.rs](win-client-app/src-tauri/build.rs) | Host build, including the Mac native code |
+| [win-client-app/host/bridge.js](win-client-app/host/bridge.js) | Host interface injected into every client page |
+| [win-client-app/host/bridge.test.js](win-client-app/host/bridge.test.js) | Host interface coverage |
+| [win-client-app/src-tauri/src/resources.rs](win-client-app/src-tauri/src/resources.rs) | Client pages from files or the Windows resource archive |
+| [win-client-app/src-tauri/icons/icon.ico](win-client-app/src-tauri/icons/icon.ico) | Windows executable icon |
+| [win-client-app/script/build-host.js](win-client-app/script/build-host.js) | Windows host build and resource archive |
+| [win-client-app/script/build-host.test.js](win-client-app/script/build-host.test.js) | Windows resource archive coverage |
+| [win-client-app/script/mac-native.test.js](win-client-app/script/mac-native.test.js) | macOS quit signals and overlay snapshot coverage |
+| [win-client-app/types/host.d.ts](win-client-app/types/host.d.ts) | Types for host window calls |
 | [win-client-app/script/mac-menu.m](win-client-app/script/mac-menu.m) | Native macOS application menu integration |
 | [win-client-app/script/mac-window.m](win-client-app/script/mac-window.m) | Native macOS window sizing, resize controls, and overlay snapshots |
 | [win-client-app/script/mac-window-tests.m](win-client-app/script/mac-window-tests.m) | Native macOS window geometry tests |
@@ -345,7 +361,6 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [win-client-app/types/neutralino-legacy.d.ts](win-client-app/types/neutralino-legacy.d.ts) | Neutralino global API declarations used by the client TypeScript build |
 | [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |
-| [spec/client-spare-window.md](spec/client-spare-window.md) | Preloaded overlay window for faster New Window, limited by available memory |
 | [spec/client-releases.md](spec/client-releases.md) | Public client downloads for Windows and macOS on GitHub releases, and the Windows update manifest |
 | [win-client-app/script/build-server.js](win-client-app/script/build-server.js) | Identified remote build queue and shared-folder protocol |
 | [win-client-app/script/build-server-core.js](win-client-app/script/build-server-core.js) | Build lifecycle and cancellation coordination |
@@ -358,7 +373,6 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/build-relays.js](win-client-app/script/build-relays.js) | Explicit x64 and ARM64 relay builds |
 | [win-client-app/script/build-worker.test.js](win-client-app/script/build-worker.test.js) | Snapshot worker isolation test |
 | [win-client-app/script/mac-build.js](win-client-app/script/mac-build.js) | Shared macOS runtime build for development and release |
-| [win-client-app/script/mac-bundle.h](win-client-app/script/mac-bundle.h) | macOS bundle identifiers accepted by the native window code |
 | [win-client-app/script/mac-release.js](win-client-app/script/mac-release.js) | Public macOS app and ZIP build |
 | [win-client-app/script/mac-release-launcher.c](win-client-app/script/mac-release-launcher.c) | Executable of the public macOS app |
 | [win-client-app/script/mac-release-start.js](win-client-app/script/mac-release-start.js) | First-launch installation and startup of the public macOS app |
@@ -366,8 +380,6 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/release-manifest.js](win-client-app/script/release-manifest.js) | Public update manifest for published GitHub releases |
 | [win-client-app/script/release-manifest.test.js](win-client-app/script/release-manifest.test.js) | Release manifest validation coverage |
 | [win-client-app/script/snapshot.js](win-client-app/script/snapshot.js) | Isolated build source snapshot creation |
-| [win-client-app/script/neutralino-deps.js](win-client-app/script/neutralino-deps.js) | Verify and record pinned Neutralino files |
-| [win-client-app/neutralino-deps.json](win-client-app/neutralino-deps.json) | Neutralino versions and file hashes |
 | [win-client-app/script/snapshot.test.js](win-client-app/script/snapshot.test.js) | Build snapshot isolation coverage |
 | [win-client-app/script/zip.test.js](win-client-app/script/zip.test.js) | Windows OCR runtime package coverage |
 | [win-client-app/script/publication.js](win-client-app/script/publication.js) | Recoverable update artifact publication |
@@ -415,6 +427,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/client/nativeLayoutEvaluator.test.ts](chrome-extension/src/background/client/nativeLayoutEvaluator.test.ts) | Native layout eligibility and isolation fallback coverage |
 | [chrome-extension/src/stream/overviewVariables.test.ts](chrome-extension/src/stream/overviewVariables.test.ts) | Overview metadata, nested values, filtering, sorting, copy, and safe rendering coverage |
 | [win-client-app/types/prism.d.ts](win-client-app/types/prism.d.ts) | Client type declarations for syntax highlighting |
+| [chrome-extension/src/stream/template.test.ts](chrome-extension/src/stream/template.test.ts) | Template image address coverage |
 | [chrome-extension/src/stream/templateVariables.ts](chrome-extension/src/stream/templateVariables.ts) | Mustache variable parsing independent of HTML sanitization |
 | [chrome-extension/src/stream/refinedCalculator.test.ts](chrome-extension/src/stream/refinedCalculator.test.ts) | Refined calculator defaults, validation, and persistence coverage |
 | [chrome-extension/src/stream/fixtures/refined-legacy.fixture.json](chrome-extension/src/stream/fixtures/refined-legacy.fixture.json) | Legacy refined calculator definition for compatibility tests |

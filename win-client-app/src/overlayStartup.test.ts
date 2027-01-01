@@ -43,7 +43,7 @@ installNativeSocketRecovery(globalThis, (window as any).NL_PORT);
         const port = (server.address() as { port: number }).port;
         const output = join(root, 'result.json');
         writeFileSync(join(root, 'neutralino.config.json'), JSON.stringify({ applicationId: 'com.entropia.flow.startupcheck', version: '1.0.0', defaultMode: 'window', port: 0, documentRoot: '/resources/', url: '/index.html', enableServer: true, enableNativeAPI: true, tokenSecurity: 'one-time', nativeAllowList: ['app.*', 'filesystem.*', 'storage.*'], modes: { window: { hidden: true, exitProcessOnClose: true } } }));
-        writeFileSync(join(resources, 'index.html'), `<html><head><script>window.setTimeout=((f)=>((fn,ms)=>f(fn,ms===30000?400:ms)))(window.setTimeout.bind(window));</script><script src="/overlayStartup.js"></script></head><body><script>setInterval(()=>{const b=document.getElementById('overlay-startup-retry');if(b&&!b.hidden)b.click()},50);</script><script src="/js/neutralino.js" onload="window.__overlayStartup.stage('Neutralino script loaded')"></script><script src="http://127.0.0.1:${port}/stream.js" onload="window.__overlayStartup.stage('stream script loaded')"></script><script src="/js/recovery.js"></script><script>Neutralino.events.on('ready',async()=>{let n=+(sessionStorage.getItem('n')||0)+1;sessionStorage.setItem('n',n);let acknowledged=n===1||await Neutralino.storage.getData('overlay-role-reuse-'+NL_PID)==='done:'+new URLSearchParams(location.search).get('launch');if(!acknowledged)throw new Error('Role reuse acknowledgement missing');if(n<3)await window.testRoleReuse('00000000-0000-4000-8000-00000000000'+n);else{await Neutralino.filesystem.writeFile(${JSON.stringify(output)},JSON.stringify({n,stream:!!window.streamLoaded,acknowledged}));await Neutralino.app.exit()}});Neutralino.init();</script></body></html>`);
+        writeFileSync(join(resources, 'index.html'), `<html><head><script>window.setTimeout=((f)=>((fn,ms)=>f(fn,ms===30000?400:ms)))(window.setTimeout.bind(window));</script><script src="/overlayStartup.js"></script></head><body><script>setInterval(()=>{const b=document.getElementById('overlay-startup-retry');if(b&&!b.hidden)b.click()},50);</script><script src="/js/neutralino.js" onload="window.__overlayStartup.stage('page opened')"></script><script src="http://127.0.0.1:${port}/stream.js" onload="window.__overlayStartup.stage('stream script loaded')"></script><script src="/js/recovery.js"></script><script>Neutralino.events.on('ready',async()=>{let n=+(sessionStorage.getItem('n')||0)+1;sessionStorage.setItem('n',n);let acknowledged=n===1||await Neutralino.storage.getData('overlay-role-reuse-'+NL_PID)==='done:'+new URLSearchParams(location.search).get('launch');if(!acknowledged)throw new Error('Role reuse acknowledgement missing');if(n<3)await window.testRoleReuse('00000000-0000-4000-8000-00000000000'+n);else{await Neutralino.filesystem.writeFile(${JSON.stringify(output)},JSON.stringify({n,stream:!!window.streamLoaded,acknowledged}));await Neutralino.app.exit()}});Neutralino.init();</script></body></html>`);
         const architecture = process.arch === 'arm64' ? 'arm64' : 'x64';
         const binary = process.env.ENTROPIA_NEUTRALINO_MAC_BINARY || join(homedir(), `Library/Application Support/Entropia Flow Mac Dev/Entropia Flow Dev.app/Contents/MacOS/neutralino-mac_${architecture}`);
         const child = spawn(binary, ['--load-dir-res', `--path=${root}`], { stdio: 'ignore' });
@@ -81,7 +81,6 @@ installNativeSocketRecovery(globalThis, (window as any).NL_PORT);
         // ============================================================================
         // ACT
         // ============================================================================
-        startup.stage('Neutralino script loaded');
         timeout();
         const retry = dom.window.document.getElementById('overlay-startup-retry') as HTMLButtonElement;
         const visibleOnStall = !retry.hidden;
@@ -105,7 +104,7 @@ installNativeSocketRecovery(globalThis, (window as any).NL_PORT);
         // ============================================================================
         // ACT
         // ============================================================================
-        const retried = retryStalledOverlay(target, 'Neutralino script loaded');
+        const retried = retryStalledOverlay(target, 'page opened');
         const unsafe = retryStalledOverlay(target, 'stream script loaded');
         // ============================================================================
         // ASSERT
@@ -124,14 +123,13 @@ installNativeSocketRecovery(globalThis, (window as any).NL_PORT);
         // ============================================================================
         // ACT
         // ============================================================================
-        startup.stage('Neutralino script loaded');
         timeout();
         startup.stage('stream script loaded');
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(startup.current()).toBe('stream script loaded');
-        expect(updates).toEqual(['Neutralino script loaded', 'stream script loaded']);
+        expect(updates).toEqual(['stream script loaded']);
     });
     it('reproduces a close request waiting forever on an unready client API', async () => {
         // ============================================================================
@@ -149,12 +147,12 @@ installNativeSocketRecovery(globalThis, (window as any).NL_PORT);
         // ============================================================================
         expect(fallback).toBe(false);
     });
-    it('uses the native close bridge even if the client API never settles', () => {
+    it('closes a stalled overlay through the host without waiting for it', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        let nativeCloses = 0;
-        const root = { webkit: { messageHandlers: { flowCloseStalledOverlay: { postMessage: () => nativeCloses++ } } }, Neutralino: { window: { close: () => new Promise(() => {}) } }, close: () => {} };
+        let exits = 0;
+        const root = { Neutralino: { app: { exit: () => { exits++; return new Promise(() => {}); } } } };
         // ============================================================================
         // ACT
         // ============================================================================
@@ -162,22 +160,7 @@ installNativeSocketRecovery(globalThis, (window as any).NL_PORT);
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(nativeCloses).toBe(1);
-    });
-    it('attempts the window fallback without waiting for the client API', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        let closed = 0;
-        const root = { close: () => closed++, Neutralino: { window: { close: () => new Promise(() => {}) } } };
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        closeStalledOverlay(root);
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(closed).toBe(1);
+        expect(exits).toBe(1);
     });
     it('reproduces the generic placeholder when no watchdog reports stalled startup', () => {
         // ============================================================================

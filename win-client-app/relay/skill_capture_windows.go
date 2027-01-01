@@ -14,29 +14,15 @@ import (
 	"github.com/lxn/win"
 )
 
-// Capture one visible window belonging to the selected overlay process. A
-// desktop screenshot would also disclose overlapping applications, so it is
-// never used as a fallback.
-func captureOverlayWindow(pid int) ([]byte, error) {
-	if pid <= 1 {
-		return nil, fmt.Errorf("invalid process")
-	}
+// Capture one visible client window, identified by its handle. A desktop
+// screenshot would also disclose overlapping applications, so it is never used
+// as a fallback.
+func captureOverlayWindow(handle int) ([]byte, error) {
 	user := syscall.NewLazyDLL("user32.dll")
-	getPID := user.NewProc("GetWindowThreadProcessId")
-	var matches []win.HWND
-	callback := syscall.NewCallback(func(raw uintptr, _ uintptr) uintptr {
-		hwnd := win.HWND(raw)
-		var owner uint32
-		getPID.Call(raw, uintptr(unsafe.Pointer(&owner)))
-		if int(owner) == pid && win.IsWindowVisible(hwnd) && !win.IsIconic(hwnd) && win.GetWindow(hwnd, win.GW_OWNER) == 0 {
-			matches = append(matches, hwnd)
-		}
-		return 1
-	})
-	if result, _, _ := user.NewProc("EnumWindows").Call(callback, 0); result == 0 || len(matches) != 1 {
-		return nil, fmt.Errorf("overlay window unavailable or ambiguous")
+	hwnd := win.HWND(handle)
+	if handle <= 0 || !win.IsWindowVisible(hwnd) || win.IsIconic(hwnd) || !clientWindow(hwnd) {
+		return nil, fmt.Errorf("overlay window unavailable")
 	}
-	hwnd := matches[0]
 	var bounds win.RECT
 	if !win.GetWindowRect(hwnd, &bounds) {
 		return nil, fmt.Errorf("window bounds unavailable")

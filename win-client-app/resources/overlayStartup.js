@@ -20,23 +20,19 @@
         }
         return { stage, complete, current: () => current };
     }
-    function canRetryStalledOverlay(stage) { return stage === 'page opened' || stage === 'Neutralino script loaded'; }
+    function canRetryStalledOverlay(stage) { return stage === 'page opened'; }
     function retryStalledOverlay(target, stage) {
         if (!canRetryStalledOverlay(stage)) return false;
         target.location.reload();
         return true;
     }
     function closeStalledOverlay(target) {
-        const native = target.webkit && target.webkit.messageHandlers && target.webkit.messageHandlers.flowCloseStalledOverlay;
-        if (native) { try { native.postMessage('close'); return; } catch (_) {} }
-        try { target.close(); } catch (_) {}
-        try { if (target.Neutralino && target.Neutralino.window) Promise.resolve(target.Neutralino.window.close()).catch(function () {}); } catch (_) {}
+        try { if (target.Neutralino) Promise.resolve(target.Neutralino.app.exit()).catch(function () {}); } catch (_) {}
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = { createOverlayStartup, closeStalledOverlay, retryStalledOverlay };
     if (!root || !root.document) return;
     const pending = [];
     const launch = new URLSearchParams(root.location.search).get('launch') || 'unassigned';
-    const spare = new URLSearchParams(root.location.search).get('spare') === '1';
     let logger;
     function record(stage) {
         const message = 'Overlay startup: ' + JSON.stringify({ launch, stage, time: Date.now() });
@@ -44,8 +40,7 @@
         else if (pending.length < 32) pending.push(message);
     }
     const startup = createOverlayStartup({
-        // A hidden spare waits for its initialization indefinitely.
-        schedule: (fn, ms) => root.setTimeout(() => { if (!spare || root.__overlayStartup.current() === 'initialization received') fn(); }, ms), cancel: id => root.clearTimeout(id), record,
+        schedule: (fn, ms) => root.setTimeout(fn, ms), cancel: id => root.clearTimeout(id), record,
         update: function (stage) {
             const retry = root.document.getElementById('overlay-startup-retry');
             if (retry) retry.hidden = !canRetryStalledOverlay(stage);

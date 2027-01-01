@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 6.0.0 | **Last modified:** 2026-12-02
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 7.0.0 | **Last modified:** 2027-01-01
 
 ## Purpose and scope
 
@@ -33,7 +33,6 @@ The client is a local development build for the current Mac. The public macOS ap
 ## Notifications
 
 - Sign the main app bundle as a whole, with its bundle identifier and `Info.plist` bound to the signature, so macOS accepts notification permission requests. An ad-hoc signature is sufficient and requires no developer certificate. Remove Neutralino runtime leftovers from the bundle before signing. A signing failure fails the build.
-- Editor and overlay app bundles remain able to launch: they use a copy of the executable that does not carry the main bundle's signature.
 - The first notification shows the macOS permission prompt; later notifications and **Test notification** are delivered once permission is allowed. Permission survives rebuilds.
 - Cover bundle signing and the unsigned executable copy with automated tests, and verify delivery on macOS.
 

@@ -36,7 +36,7 @@ export class WindowsResizeGesture {
     constructor(
         private readonly createChannel: () => ResizeChannel,
         private readonly changed: (active: boolean) => void,
-        private readonly pid: number,
+        private readonly windowHandle: () => Promise<number>,
     ) {}
 
     start(edges: string, lockAspect: boolean): void {
@@ -57,7 +57,7 @@ export class WindowsResizeGesture {
                 await channel.open(new AbortController().signal);
                 this.channel = channel;
             }
-            await this.channel.request('window-resize-drag', { pid: this.pid, edges, lockAspect });
+            await this.channel.request('window-resize-drag', { window: await this.windowHandle(), edges, lockAspect });
         } catch (error) {
             this.channel?.close();
             this.channel = undefined;

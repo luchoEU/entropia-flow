@@ -1,0 +1,28 @@
+[package]
+name = "entropia-flow-host"
+version = "0.2.0"
+edition = "2021"
+
+[[bin]]
+name = "EntropiaFlowClient"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+cc = "1"
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+serde_json = "1"
+base64 = "0.22"
+rfd = "0.15"
+arboard = "3"
+open = "5"
+ureq = "2"
+notify-rust = "4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+strip = true

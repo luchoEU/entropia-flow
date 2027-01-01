@@ -50,7 +50,7 @@ describe('tray menu updates', () => {
         expect(image.readUInt32BE(phys + 8)).toBeCloseTo(5669, -1);
         expect(windowsIcon).toBe('/resources/img/appIcon.png');
     });
-    it('finishes client cleanup and exits on Mac without invoking the crashing native window close', async () => {
+    it('finishes client cleanup before leaving the host', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -80,7 +80,7 @@ describe('tray menu updates', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(events).toEqual(['cleanup', '/bin/kill -USR1 -- 12345']);
+            expect(events).toEqual(['cleanup', 'native-exit']);
         } finally {
             Socket.exit = originalExit;
             (globalThis as any).NL_OS = originalOS;
