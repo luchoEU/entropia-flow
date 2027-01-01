@@ -43,7 +43,7 @@ rows.sort(function(a,b) { return String(a[sortKey]).localeCompare(String(b[sortK
 var columns = ['source','name','value','description'].map(function(key) { return { key:key, label:key.charAt(0).toUpperCase() + key.slice(1), nextAscending:sortKey === key && ascending ? '0' : '1' }; });
 var images = (target && Array.isArray(target.images) ? target.images : []).map(function(image) {
   var value = String(image.value || '').toLowerCase();
-  var valid = ['data:image/png;', 'data:image/jpeg;', 'data:image/gif;', 'data:image/webp;', 'data:image/svg+xml;', 'http://', 'https://'].some(function(prefix) { return value.indexOf(prefix) === 0; });
+  var valid = ['data:image/png;', 'data:image/jpeg;', 'data:image/gif;', 'data:image/webp;', 'data:image/svg+xml;', 'http://', 'https://', 'flow:'].some(function(prefix) { return value.indexOf(prefix) === 0; });
   return { name:image.name, value:image.value, description:image.description, valid:valid };
 });
 var purpose = target && target.purpose || 'normal';

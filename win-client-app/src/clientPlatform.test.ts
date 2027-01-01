@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { MacRelayPlatform, WindowsRelayPlatform, createOverlayTitleUpdater, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
+import { MacRelayPlatform, WindowsRelayPlatform, createOverlayTitleUpdater, openOverlayWindow, type ProcessAPI } from './clientPlatform';
 import { openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, openSettingsWindow } from './windows';
 
 describe('client platform adapters', () => {
@@ -27,14 +27,13 @@ describe('client platform adapters', () => {
         // ARRANGE
         // ============================================================================
         const previous = { os: (globalThis as any).NL_OS, path: (globalThis as any).NL_PATH, api: (globalThis as any).Neutralino };
-        const commands: string[] = [];
+        const opened: [string, any][] = [];
         (globalThis as any).NL_OS = 'Darwin';
         (globalThis as any).NL_PATH = '/tmp/flow';
         (globalThis as any).Neutralino = {
             storage: { getData: async () => JSON.stringify({ operatingMode: 'standalone', definitionLayoutId: 'definition' }) },
-            os: { spawnProcess: async (command: string) => { commands.push(command); } },
             debug: { log: async () => {} },
-            window: { create: async () => { throw new Error('Mac overlays use the native launcher'); } },
+            window: { create: async (url: string, options: any) => { opened.push([url, options]); } },
         };
         const saved = { layoutId: 'normal', minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 };
         try {
@@ -48,42 +47,12 @@ describe('client platform adapters', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(commands).toHaveLength(3);
-            for (const command of commands) {
-                expect(command).toContain('streamView.html?launch=');
-                expect(command).toContain('"hidden":false');
-                expect(command).not.toContain('prepared=1');
+            expect(opened).toHaveLength(3);
+            for (const [url, options] of opened) {
+                expect(url).toContain('streamView.html?launch=');
+                expect(url).not.toContain('prepared=1');
+                expect([options.hidden, options.exitProcessOnClose]).toEqual([false, false]);
             }
-        } finally {
-            (globalThis as any).NL_OS = previous.os;
-            (globalThis as any).NL_PATH = previous.path;
-            (globalThis as any).Neutralino = previous.api;
-        }
-    });
-    it('opens Mac Settings with the native close handler and can open it again', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const previous = { os: (globalThis as any).NL_OS, path: (globalThis as any).NL_PATH, api: (globalThis as any).Neutralino };
-        const commands: string[] = [];
-        let nativeCalls = 0;
-        (globalThis as any).NL_OS = 'Darwin';
-        (globalThis as any).NL_PATH = '/tmp/flow';
-        (globalThis as any).Neutralino = { storage: { getData: async () => { throw new Error('missing'); } }, os: { spawnProcess: async (command: string) => { commands.push(command); } }, window: { create: async () => { nativeCalls++; } } };
-        try {
-            // ============================================================================
-            // ACT
-            // ============================================================================
-            await openSettingsWindow();
-            await openSettingsWindow();
-            // ============================================================================
-            // ASSERT
-            // ============================================================================
-            expect(nativeCalls).toBe(0);
-            expect(commands).toHaveLength(2);
-            expect(commands[0]).toContain('launch-editor');
-            expect(commands[0]).toContain('/settings.html');
-            expect(commands[0]).toContain('"exitProcessOnClose":false');
         } finally {
             (globalThis as any).NL_OS = previous.os;
             (globalThis as any).NL_PATH = previous.path;
@@ -128,31 +97,13 @@ describe('client platform adapters', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        await openOverlayWindow('Darwin', {} as any, capture, capture, url);
-        await openOverlayWindow('Windows', {} as any, capture, capture, url);
+        await openOverlayWindow('Darwin', {} as any, capture, url);
+        await openOverlayWindow('Windows', {} as any, capture, url);
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(urls).toEqual([url, url]);
-    });
-    it('routes Mac overlays to independent app bundles and keeps the Windows launcher', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const calls: string[] = [];
-        const options = { title: 'Entropia Flow Client' } as any;
-        const mac = async (url: string) => { calls.push(`mac:${url}`); };
-        const native = async (url: string) => { calls.push(`native:${url}`); };
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        await openOverlayWindow('Darwin', options, mac, native);
-        await openOverlayWindow('Windows', options, mac, native);
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(calls).toEqual(['mac:/streamView.html', 'native:/streamView.html']);
     });
     it('keeps the Mac process alive for native close cleanup', async () => {
         // ============================================================================
@@ -164,98 +115,14 @@ describe('client platform adapters', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        await openOverlayWindow('Darwin', options, capture, capture);
-        await openOverlayWindow('Windows', options, capture, capture);
+        await openOverlayWindow('Darwin', options, capture);
+        await openOverlayWindow('Windows', options, capture);
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(observed[0].exitProcessOnClose).toBe(false);
         expect(observed[1].exitProcessOnClose).toBe(true);
         expect(options.exitProcessOnClose).toBe(true);
-    });
-    it('finishes editor cleanup before terminating only its Mac process', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const events: string[] = [];
-        let release!: () => void;
-        const pending = new Promise<void>(resolve => { release = resolve; });
-        const cleanup = async () => { events.push('cleanup'); await pending; };
-        const terminate = async (command: string) => { events.push(command); };
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const close = closeEditorWindow('Darwin', 12345, cleanup, terminate, async () => { events.push('exit'); });
-        expect(events).toEqual(['cleanup']);
-        release(); await close;
-
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(events).toEqual(['cleanup', '/bin/kill -USR1 -- 12345']);
-    });
-
-    it('uses the existing native exit path for Windows editor windows', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const events: string[] = [];
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        await closeEditorWindow('Windows', 12345, async () => { events.push('cleanup'); }, async () => { events.push('terminate'); }, async () => { events.push('exit'); });
-
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(events).toEqual(['cleanup', 'exit']);
-    });
-
-    it('rejects an invalid Mac editor PID without running a termination command', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        let terminated = false;
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const close = closeEditorWindow('Darwin', 0, async () => {}, async () => { terminated = true; }, async () => {});
-
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        await expect(close).rejects.toThrow('Invalid editor process ID');
-        expect(terminated).toBe(false);
-    });
-    it('launches a Mac editor using the shared development directory and safely quoted arguments', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const oldNeutralino = (globalThis as any).Neutralino;
-        const oldPath = (globalThis as any).NL_PATH;
-        let command = '';
-        (globalThis as any).NL_PATH = "/tmp/User's Client";
-        (globalThis as any).Neutralino = { os: { spawnProcess: async (value: string) => { command = value; return { id: 1 }; } } };
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        try {
-            await openMacEditorWindow('/layoutEditor.html?id=test', { title: 'Layout overview' } as any);
-
-            // ============================================================================
-            // ASSERT
-            // ============================================================================
-            expect(command).toContain("'/tmp/User'\\''s Client/launch-editor'");
-            expect(command).toContain("'/layoutEditor.html?id=test'");
-            expect(command).toContain('Layout overview');
-        } finally {
-            (globalThis as any).Neutralino = oldNeutralino;
-            (globalThis as any).NL_PATH = oldPath;
-        }
     });
     it('starts and stops only the Mac relay process it owns', async () => {
         // ============================================================================

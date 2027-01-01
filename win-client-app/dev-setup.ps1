@@ -59,10 +59,21 @@ $goVersion = Get-ToolVersion "go" "version"
 Write-Status "Go" $goVersion
 if (-not $goVersion) { $missing += "go" }
 
-# Neutralino CLI
-$neuVersion = Get-ToolVersion "neu" "version"
-Write-Status "Neutralino CLI" $neuVersion
-if (-not $neuVersion) { $missing += "neu" }
+# Rust
+$cargoVersion = Get-ToolVersion "cargo" "--version"
+Write-Status "Rust (cargo)" $cargoVersion
+if (-not $cargoVersion) { $missing += "rust" }
+
+# Rust x64 target, also needed on ARM64 machines
+$rustTarget = if ((Get-ToolVersion "rustup" @("target", "list", "--installed")) -match "x86_64-pc-windows-msvc") { "x86_64-pc-windows-msvc" } else { $null }
+Write-Status "Rust x64 target" $rustTarget
+if (-not $rustTarget) { $missing += "rust-target" }
+
+# Microsoft C++ build tools
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+$msvc = if (Test-Path $vswhere) { & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath } else { $null }
+Write-Status "Microsoft C++ build tools" $msvc
+if (-not $msvc) { $missing += "msvc" }
 
 # rsrc (no --version flag, just check it exists in PATH)
 $rsrcPath = Get-Command "rsrc" -ErrorAction SilentlyContinue
@@ -81,7 +92,7 @@ if ($missing.Count -gt 0) {
 
     if ($install -eq "y") {
         # Phase 1: Install base tools via winget (git, node, go)
-        $wingetTools = $missing | Where-Object { $_ -in @("git", "node", "npm", "go") }
+        $wingetTools = $missing | Where-Object { $_ -in @("git", "node", "npm", "go", "rust", "msvc") }
         foreach ($tool in $wingetTools) {
             Write-Host ""
             switch ($tool) {
@@ -95,6 +106,14 @@ if ($missing.Count -gt 0) {
                 }
                 "npm" {
                     Write-Host "npm is included with Node.js, skipping..." -ForegroundColor Gray
+                }
+                "rust" {
+                    Write-Host "Installing Rust via winget..." -ForegroundColor Cyan
+                    winget install Rustlang.Rustup --accept-package-agreements --accept-source-agreements
+                }
+                "msvc" {
+                    Write-Host "Installing Microsoft C++ build tools via winget..." -ForegroundColor Cyan
+                    winget install Microsoft.VisualStudio.2022.BuildTools --accept-package-agreements --accept-source-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
                 }
                 "go" {
                     Write-Host "Installing Go via winget..." -ForegroundColor Cyan
@@ -111,13 +130,13 @@ if ($missing.Count -gt 0) {
         }
 
         # Phase 2: Install tools that depend on npm/go
-        $derivedTools = $missing | Where-Object { $_ -in @("neu", "rsrc") }
+        $derivedTools = $missing | Where-Object { $_ -in @("rust-target", "rsrc") }
         foreach ($tool in $derivedTools) {
             Write-Host ""
             switch ($tool) {
-                "neu" {
-                    Write-Host "Installing Neutralino CLI via npm..." -ForegroundColor Cyan
-                    npm install -g @neutralinojs/neu --ignore-scripts
+                "rust-target" {
+                    Write-Host "Adding the Rust x64 target..." -ForegroundColor Cyan
+                    rustup target add x86_64-pc-windows-msvc
                 }
                 "rsrc" {
                     Write-Host "Installing rsrc via go install..." -ForegroundColor Cyan
@@ -155,8 +174,8 @@ if ($missing.Count -gt 0) {
         $goVersion = Get-ToolVersion "go" "version"
         Write-Status "Go" $goVersion
 
-        $neuVersion = Get-ToolVersion "neu" "version"
-        Write-Status "Neutralino CLI" $neuVersion
+        $cargoVersion = Get-ToolVersion "cargo" "--version"
+        Write-Status "Rust (cargo)" $cargoVersion
 
         $rsrcPath = Get-Command "rsrc" -ErrorAction SilentlyContinue
         Write-Status "rsrc" $(if ($rsrcPath) { $rsrcPath.Source } else { $null })
@@ -222,7 +241,7 @@ if (-not (Test-Tool "Git"            "git"  "--version")) { $allGood = $false }
 if (-not (Test-Tool "Node.js"        "node" "--version")) { $allGood = $false }
 if (-not (Test-Tool "npm"            "npm"  "--version")) { $allGood = $false }
 if (-not (Test-Tool "Go"             "go"   "version"))   { $allGood = $false }
-if (-not (Test-Tool "Neutralino CLI" "neu"  "version")) { $allGood = $false }
+if (-not (Test-Tool "Rust"           "cargo" "--version")) { $allGood = $false }
 # rsrc has no version flag, just check it exists and is callable
 $rsrcPath = Get-Command "rsrc" -ErrorAction SilentlyContinue
 if ($rsrcPath) {

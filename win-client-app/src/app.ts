@@ -2,7 +2,7 @@ import { showPopupError } from './popupDiagnostics';
 import { Socket } from "./socket";
 import { Tray } from "./tray";
 import { Updater } from "./updater";
-import { openLastGameWindows, startSpareWindow } from "./windows";
+import { openLastGameWindows } from "./windows";
 import { initMacMenu, prepareMacMenuStartup } from './macMenu';
 import { reportMacStartupFailure } from './macStartup';
 import { StandaloneStorage } from './standaloneStorage';
@@ -11,22 +11,20 @@ import { diagnosticStore } from './layoutDebug';
 import { prepareWindowsStorage } from './windowsStorageMigration';
 import { developmentClient } from './buildMode';
 import { clientDataPaths, prepareClientDataPaths } from './clientDataPaths';
-import { installNativeSocketRecovery } from './nativeSocketRecovery';
 import { otherMainClient } from './singleInstance';
 
-installNativeSocketRecovery(globalThis, NL_PORT, Socket.nativeDisconnected, Socket.nativeReconnected);
 Neutralino.init();
 if (NL_OS === 'Darwin') Neutralino.events.on('ready', () => {
     void Neutralino.window.hide().catch(error => console.error('Could not hide the background window', error));
 });
 async function start(): Promise<void> {
-    if (await otherMainClient(NL_OS, Number(NL_PID), command => Neutralino.os.execCommand(command))) {
+    if (await otherMainClient(NL_OS, NL_HOSTPID, command => Neutralino.os.execCommand(command))) {
         await Neutralino.os.showMessageBox('Entropia Flow', 'Entropia Flow is already running.');
         await Neutralino.app.exit();
         return;
     }
     await prepareMacMenuStartup(gate => initMacMenu(true, Tray.canSignIn, gate), async () => {
-        if (NL_OS === 'Windows' && !developmentClient) await prepareWindowsStorage(NL_PATH, await Neutralino.os.getPath('documents'), Number(NL_PID), await Neutralino.os.getPath('temp'), (path, data) => Neutralino.filesystem.writeFile(path, data), path => Neutralino.filesystem.remove(path), command => Neutralino.os.execCommand(command));
+        if (NL_OS === 'Windows' && !developmentClient) await prepareWindowsStorage(NL_PATH, await Neutralino.os.getPath('documents'), NL_HOSTPID, await Neutralino.os.getPath('temp'), (path, data) => Neutralino.filesystem.writeFile(path, data), path => Neutralino.filesystem.remove(path), command => Neutralino.os.execCommand(command));
         else await prepareClientDataPaths(await clientDataPaths(), Neutralino.filesystem);
         const native = {
             getData: (key: string) => Neutralino.storage.getData(key),
@@ -40,7 +38,6 @@ async function start(): Promise<void> {
     Tray.init();
     if (NL_OS === 'Windows') Updater.init();
     await Promise.all([startup, openLastGameWindows()]);
-    startSpareWindow();
 }
 
 void start().catch(error => {

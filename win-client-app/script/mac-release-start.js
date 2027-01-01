@@ -7,10 +7,9 @@ const { spawnSync } = require('node:child_process');
 const { publishMainApp } = require('./mac-executable');
 const { legacyClientRunning } = require('./mac-runtime');
 
-const BINARY = 'neutralino-mac_arm64';
-const PLIST = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.mac</string><key>CFBundleName</key><string>Entropia Flow</string><key>CFBundleExecutable</key><string>${BINARY}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>\n`;
+const BINARY = 'EntropiaFlowClient';
+const PLIST = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.mac</string><key>CFBundleName</key><string>Entropia Flow</string><key>CFBundleExecutable</key><string>${BINARY}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>Entropia Flow uses the microphone for voice conversations when you start voice.</string></dict></plist>\n`;
 
-const quoteShell = value => `'${value.replace(/'/g, "'\\''")}'`;
 const readStamp = root => { try { return fs.readFileSync(path.join(root, 'build-id'), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
 
 /** Copy the bundled runtime into place, keeping the state of the previous one. */
@@ -34,9 +33,6 @@ function installRuntime(payload, home, isRunning = legacyClientRunning) {
     fs.mkdirSync(storage, { recursive: true });
     const link = path.join(runtime, '.storage');
     if (!fs.existsSync(link)) fs.symlinkSync(storage, link, 'dir');
-    const launcher = path.join(runtime, 'launch-editor');
-    fs.writeFileSync(launcher, `#!/bin/sh\nexec ${quoteShell(path.join(runtime, 'node', 'node'))} ${quoteShell(path.join(runtime, 'mac-editor-launch.js'))} "$@"\n`, { mode: 0o755 });
-    fs.chmodSync(launcher, 0o755);
     return { runtime, running };
 }
 
@@ -44,8 +40,8 @@ function start() {
     const { runtime, running } = installRuntime(__dirname, os.homedir());
     const app = path.join(runtime, 'Entropia Flow.app');
     // Republishing would replace the signature of a running app.
-    if (!running) publishMainApp({ source: path.join(runtime, 'bin', BINARY), app, name: BINARY, plist: PLIST, binary: path.join(runtime, 'bin', BINARY) });
-    const opened = spawnSync('/usr/bin/open', ['-n', '-a', app, '--env', `DYLD_INSERT_LIBRARIES=${path.join(runtime, 'bin', 'mac-menu.dylib')}`, '--args', '--load-dir-res', `--path=${runtime}`], { cwd: runtime, encoding: 'utf8' });
+    if (!running) publishMainApp({ source: path.join(runtime, 'bin', BINARY), app, name: BINARY, plist: PLIST });
+    const opened = spawnSync('/usr/bin/open', ['-n', '-a', app, '--args', `--path=${runtime}`, '--url=/mac-dev.html'], { cwd: runtime, encoding: 'utf8' });
     if (opened.status !== 0) throw new Error(`Could not open the client. ${opened.stderr}`);
 }
 

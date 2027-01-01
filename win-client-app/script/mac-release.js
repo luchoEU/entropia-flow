@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { client, run, buildMacRuntime } = require('./mac-build');
+const { HOST, client, run, buildMacRuntime } = require('./mac-build');
 const { dependencies } = require('./mac-tesseract');
 const { execFileSync } = require('node:child_process');
 
@@ -53,8 +53,6 @@ function build() {
     buildMacRuntime(runtime, { development: false, prepareOcr: freezeOcr(work) });
     // Build intermediates and the empty storage placeholder do not ship.
     for (const name of ['swift-module-cache', 'AccountLogin.generated.swift', '.storage']) fs.rmSync(path.join(runtime, name), { recursive: true, force: true });
-    fs.copyFileSync(path.join(client, 'bin', 'neutralino-mac_arm64'), path.join(runtime, 'bin', 'neutralino-mac_arm64'));
-    fs.chmodSync(path.join(runtime, 'bin', 'neutralino-mac_arm64'), 0o755);
     fs.mkdirSync(path.join(runtime, 'node'));
     fs.copyFileSync(node, path.join(runtime, 'node', 'node'));
     fs.chmodSync(path.join(runtime, 'node', 'node'), 0o755);

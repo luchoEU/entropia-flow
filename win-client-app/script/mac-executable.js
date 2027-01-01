@@ -18,19 +18,20 @@ function publishExecutable(source, destination) {
 
 /**
  * macOS grants notification permission only to a bundle signed as a whole.
- * Window bundles copy `binary`, which must not carry the main bundle's signature.
  */
-function publishMainApp({ source, app, name, plist, binary, codesign = 'codesign' }) {
+function publishMainApp({ source, app, name, plist, codesign = 'codesign' }) {
     const contents = path.join(app, 'Contents');
     fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
     publishExecutable(source, path.join(contents, 'MacOS', name));
     fs.writeFileSync(path.join(contents, 'Info.plist'), plist);
-    // A launch without the runtime path leaves these beside the executable, where codesign rejects them.
-    for (const leftover of ['neutralinojs.log', '.tmp']) fs.rmSync(path.join(contents, 'MacOS', leftover), { recursive: true, force: true });
+    // Only the current executable stays: a cached launch can still start an old one,
+    // and codesign rejects the files a launch without the runtime path leaves here.
+    for (const leftover of fs.readdirSync(path.join(contents, 'MacOS'))) {
+        if (leftover !== name) fs.rmSync(path.join(contents, 'MacOS', leftover), { recursive: true, force: true });
+    }
     const signing = spawnSync(codesign, ['--force', '--sign', '-', app], { encoding: 'utf8' });
     if (signing.error) throw signing.error;
     if (signing.status !== 0) throw new Error(`App signing failed: ${signing.stderr.trim()}`);
-    publishExecutable(source, binary);
 }
 
 module.exports = { publishExecutable, publishMainApp };

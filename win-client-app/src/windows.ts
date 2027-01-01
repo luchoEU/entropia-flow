@@ -11,8 +11,7 @@ import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { captureOverlayScreenshot, inspectRenderedOverlay, requestOverlayData, inspectOverlayVariables } from './overlayScreenshot';
-import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { SpareWindow, SPARE_CHECK_MS, SPARE_HEARTBEAT_MS, SPARE_RECORD_KEY, spareShownKey, parseMacMemory, parseWindowsMemory } from './spareWindow';
+import { openOverlayWindow } from './clientPlatform';
 import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, selectLiveOverlaySource, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
@@ -69,7 +68,7 @@ function requestOpenOverlayData(target: { pid: number; overlayId: string }, sele
         return pending;
 }
 function captureOpenOverlay(layoutId: string, overlayId?: string) {
-    return captureOverlayScreenshot(layoutId, overlayId, id => usedLayouts.instances(id), NL_OS, NL_PATH, command => Neutralino.os.execCommand(command), (target, selectedLayout) => requestOpenOverlayData(target, selectedLayout, 'screenshot'));
+    return captureOverlayScreenshot(layoutId, overlayId, id => usedLayouts.instances(id), NL_OS, NL_PATH, command => Neutralino.os.execCommand(command), (target, selectedLayout) => requestOpenOverlayData(target, selectedLayout, 'screenshot'), pid => Neutralino.window.nativeHandle(pid));
 }
 function inspectOpenOverlay(layoutId: string, overlayId?: string) {
     return inspectRenderedOverlay(layoutId, overlayId, id => usedLayouts.instances(id), (target, selectedLayout) => requestOpenOverlayData(target, selectedLayout, 'html'));
@@ -132,105 +131,6 @@ function rememberOverlayGeometry(layoutId: string, geometry: OverlayGeometry, co
     });
 }
 
-function overlayWindowOptions(clientSettings: ClientSettings): any {
-    return withInspectorEnabled({
-        title: 'Entropia Flow Client',
-        icon: '/resources/img/appIcon.png',
-        minWidth: MINIMIZED_OVERLAY_SIZE,
-        minHeight: MINIMIZED_OVERLAY_SIZE,
-        center: true,
-        alwaysOnTop: true,
-        transparent: true,
-        borderless: true,
-        hidden: false,
-        exitProcessOnClose: true,
-        // Windows overlays are resized by the client, so a Scale layout can keep its proportions.
-        ...(typeof NL_OS !== 'undefined' && NL_OS === 'Windows' ? { resizable: false } : {}),
-    } as any, clientSettings); // use any since the definition is wrong in center, x, y
-}
-
-const isMac = () => typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
-
-async function spareCommand(command: string): Promise<string> {
-    const result = await Neutralino.os.execCommand(command);
-    if (result.exitCode !== 0) throw new Error('Command failed');
-    return result.stdOut;
-}
-
-const spareWindow = new SpareWindow({
-    memory: async () => isMac()
-        ? parseMacMemory(await spareCommand('/usr/sbin/sysctl -n kern.memorystatus_level kern.memorystatus_vm_pressure_level'))
-        : parseWindowsMemory(await spareCommand(`powershell -NoProfile -NonInteractive -Command "$o = Get-CimInstance Win32_OperatingSystem; '{0} {1}' -f $o.FreePhysicalMemory, $o.TotalVisibleMemorySize"`)),
-    signature: async () => {
-        const settings = await readClientSettings();
-        return JSON.stringify([overlayWindowOptions(settings), settings.operatingMode, settings.chooserLayoutId]);
-    },
-    open: async launchId => {
-        const options = { ...overlayWindowOptions(await readClientSettings()), title: 'Entropia Flow Spare', hidden: true };
-        await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
-            (url, windowOptions) => Neutralino.window.create(url, windowOptions), `/streamView.html?launch=${launchId}&spare=1`);
-    },
-    prepare: async launchId => {
-        const settings = await readClientSettings();
-        // The extension would save an overlay it is asked to register.
-        if (settings.operatingMode !== 'standalone') return;
-        usedLayouts.reserveMany([{ launchId, layoutId: settings.chooserLayoutId || 'entropiaflow.chooser', overlayId: launchId, prepared: true }]);
-    },
-    release: launchId => {
-        if (usedLayouts.cancelReservation(launchId) && !usedLayouts.hasOverlay(launchId)) sendMessageToRelay('unregister-overlay', { overlayId: launchId });
-    },
-    publish: launchIds => Neutralino.storage.setData(SPARE_RECORD_KEY, JSON.stringify({ time: Date.now(), launchIds })),
-    show: async pid => {
-        await sendInitMessageToWindow(pid, { spareShow: true });
-        wakeOverlayStorage();
-    },
-    waitShown: async (launchId, timeoutMs) => {
-        const deadline = Date.now() + timeoutMs;
-        do {
-            try {
-                if (await Neutralino.storage.getData(spareShownKey(launchId))) {
-                    await Neutralino.storage.setData(spareShownKey(launchId), null!);
-                    return true;
-                }
-            } catch { /* Not shown yet. */ }
-            await new Promise(resolve => setTimeout(resolve, 25));
-        } while (Date.now() < deadline);
-        return false;
-    },
-    alive: pid => overlayProcessAlive(String(pid)),
-    kill: async pid => { await spareCommand(isMac() ? `/bin/kill -KILL ${pid}` : `taskkill /PID ${pid} /F`); },
-    newId: () => crypto.randomUUID(),
-    now: Date.now,
-    later: (callback, delayMs) => { setTimeout(callback, delayMs); },
-    log: message => { try { void Neutralino.debug.log(message).catch(() => {}); } catch { /* Optional diagnostics. */ } },
-});
-
-let spareTimers: ReturnType<typeof setTimeout>[] = [];
-/** Start once the startup windows have had time to render. */
-function startSpareWindow(delayMs = 5000): void {
-    const check = () => { void spareWindow.check().catch(error => console.warn('Could not check the spare window', error)); };
-    spareTimers = [setTimeout(() => {
-        check();
-        spareTimers.push(setInterval(check, SPARE_CHECK_MS), setInterval(() => { void spareWindow.heartbeat(); }, SPARE_HEARTBEAT_MS));
-    }, delayMs)];
-}
-
-async function stopSpareWindow(): Promise<void> {
-    spareTimers.forEach(clearInterval);
-    spareTimers = [];
-    await spareWindow.stop();
-}
-
-/** New Window: use the spare when one is ready. */
-async function openNewWindow(): Promise<void> {
-    const started = Date.now();
-    if (await spareWindow.activate()) {
-        try { void Neutralino.debug.log(`Spare window shown in ${Date.now() - started} ms`).catch(() => {}); } catch { /* Optional diagnostics. */ }
-        return;
-    }
-    await openGameWindow();
-}
-
 async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string, initialData?: WindowData, reservedLaunchId?: string) {
     const clientSettings = savedSettings ?? await readClientSettings();
     const pending = initialData ?? (layoutId ? { layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 } : undefined);
@@ -245,9 +145,22 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
     if (pending && launchId) _pendingWindowData.add(launchId, pending);
     const eagerDefinition = !!(pending?.overlayId && pending.initialState?.definitionFixedTarget === '1' && launchId);
     if (eagerDefinition) usedLayouts.reserveMany([{ launchId: launchId!, layoutId: pending!.layoutId, overlayId: pending!.overlayId, initialState: pending!.initialState }]);
-    const options = overlayWindowOptions(clientSettings);
+    const options = withInspectorEnabled({
+        title: 'Entropia Flow Client',
+        icon: '/resources/img/appIcon.png',
+        minWidth: MINIMIZED_OVERLAY_SIZE,
+        minHeight: MINIMIZED_OVERLAY_SIZE,
+        center: true,
+        alwaysOnTop: true,
+        transparent: true,
+        borderless: true,
+        hidden: false,
+        exitProcessOnClose: true,
+        // Windows overlays are resized by the client, so a Scale layout can keep its proportions.
+        ...(typeof NL_OS !== 'undefined' && NL_OS === 'Windows' ? { resizable: false } : {}),
+    } as any, clientSettings); // use any since the definition is wrong in center, x, y
     try {
-        await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
+        await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options,
             (url, windowOptions) => Neutralino.window.create(url, windowOptions), launchId ? `/streamView.html?launch=${encodeURIComponent(launchId)}` : undefined);
     } catch (error) {
         if (launchId) { clearTimeout(overlayStartupTimers.get(launchId)); overlayStartupTimers.delete(launchId); }
@@ -321,7 +234,7 @@ async function openSettingsWindow() {
         hidden: false,
         exitProcessOnClose: true,
     } as any, clientSettings); // use any since the definition is wrong in center, x, y
-    await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
+    await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options,
         (url, windowOptions) => Neutralino.window.create(url, windowOptions), '/settings.html');
 }
 
@@ -331,7 +244,6 @@ function isInitializedOverlayLaunch(pid: unknown, launchId: unknown): boolean {
 }
 async function identifyWindow(pid: number, launchId?: string, directHint = false) {
     if (!Number.isSafeInteger(pid) || pid <= 0) return;
-    if (launchId && spareWindow.identify(pid, launchId)) return;
     if (launchId && overlayStartupTimers.has(launchId)) {
         clearTimeout(overlayStartupTimers.get(launchId)); overlayStartupTimers.delete(launchId);
         logOverlayLaunch(launchId, 'identified', pid);
@@ -378,14 +290,8 @@ const activeOverlayRole = new ActiveOverlayRole(async () => {
     catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return undefined; throw error; }
 }, role => Neutralino.storage.setData('overlay-active-role', role));
 async function overlayProcessAlive(pid: string): Promise<boolean> {
-    if (!/^[1-9]\d*$/.test(pid)) throw new Error('Invalid overlay process ID.');
-    const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
-    const command = mac ? `/bin/ps -p ${pid} -o pid=`
-        : `powershell -NoProfile -NonInteractive -Command "if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { exit 0 } else { exit 3 }"`;
-    const result = await Neutralino.os.execCommand(command);
-    if (result.exitCode === 0) return true;
-    if (result.exitCode === (mac ? 1 : 3)) return false;
-    throw new Error('Could not check whether an overlay is still open.');
+    if (!/^[1-9]\d*$/.test(pid)) throw new Error('Invalid overlay window number.');
+    return Neutralino.window.isAlive(Number(pid));
 }
 async function switchOverlayRole(role: string, chooserPid: number): Promise<void> {
     if (!/^[a-z0-9_-]{1,40}$/i.test(role) || !Number.isSafeInteger(chooserPid) || chooserPid <= 0) throw new Error('Invalid role request.');
@@ -568,9 +474,6 @@ async function snapshotOverlayWindows(): Promise<void> {
 export {
     switchOverlayRole,
     openGameWindow,
-    openNewWindow,
-    startSpareWindow,
-    stopSpareWindow,
     openLayoutDiffWindow,
     openLayoutEditorWindow,
     openLayoutManagerWindow,

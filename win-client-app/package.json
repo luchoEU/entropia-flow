@@ -11,15 +11,14 @@
     "mac-release": "node script/mac-release.js",
     "build": "webpack",
     "test": "bun test",
-    "build-all": "node script/neutralino-deps.js && npm run build-stream && npm run build-relay && npm run build-login && npm run build && neu build --release",
+    "build-all": "npm run build-stream && npm run build-relay && npm run build-login && npm run build && node script/build-host.js",
     "zip": "node script/zip.js",
     "release-manifest": "node script/release-manifest.js",
     "serve-update": "node script/serve-update.js",
     "prepare-tesseract": "node script/prepare-tesseract.js",
     "prepare-rapidocr-worker": "node script/prepare-rapidocr-worker.js",
     "prepare-rapidocr-arm": "node script/prepare-rapidocr-arm.js",
-    "pack": "npm run prepare-rapidocr-worker && npm run prepare-rapidocr-arm && npm run build-all && npm run prepare-tesseract && npm run zip",
-    "update-neutralino": "neu update && node script/neutralino-deps.js --record"
+    "pack": "npm run prepare-rapidocr-worker && npm run prepare-rapidocr-arm && npm run build-all && npm run prepare-tesseract && npm run zip"
   },
   "author": "Lucho MUCHO Ireton",
   "license": "MIT",

@@ -60,27 +60,6 @@ describe('Mac runtime migration', () => {
     });
 });
 
-describe('Mac background configuration', () => {
-    it('hides the control host without changing the source configuration', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const { macRuntimeConfig } = require('./mac-runtime');
-        const source = { applicationId: 'original', url: '/original', modes: { window: { hidden: false, exitProcessOnClose: true } } };
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const result = macRuntimeConfig(source);
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(result.modes.window.hidden).toBe(true);
-        expect(result.modes.window.exitProcessOnClose).toBe(false);
-        expect(source.modes.window.hidden).toBe(false);
-        expect(source.applicationId).toBe('original');
-    });
-});
-
 describe('Documents storage migration', () => {
     it('copies storage and moves diagnostics to the adjacent directory without losing the source', () => {
         // ============================================================================

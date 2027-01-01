@@ -69,7 +69,7 @@ describe.skipIf(process.platform !== 'darwin')('Mac main app publication', () =>
             // ============================================================================
             // ACT
             // ============================================================================
-            publishMainApp({ source, app, name: 'client', plist: PLIST, binary });
+            publishMainApp({ source, app, name: 'client', plist: PLIST });
             const signature = spawnSync('codesign', ['-dv', app], { encoding: 'utf8' }).stderr;
             const verification = spawnSync('codesign', ['--verify', '--strict', app]);
 
@@ -82,26 +82,26 @@ describe.skipIf(process.platform !== 'darwin')('Mac main app publication', () =>
         } finally { fs.rmSync(root, { recursive: true, force: true }); }
     });
 
-    it('keeps an unsigned copy for window bundles, replacing a link into the main app', () => {
+    it('removes an executable of another name, which a cached launch could still start', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const { root, source, app, binary, executable } = prepare();
-        fs.symlinkSync(path.relative(root, executable), binary);
+        const { root, source, app, executable } = prepare();
+        const stale = path.join(path.dirname(executable), 'neutralino-mac_arm64');
+        fs.mkdirSync(path.dirname(stale), { recursive: true });
+        fs.writeFileSync(stale, 'previous host', { mode: 0o755 });
         try {
             // ============================================================================
             // ACT
             // ============================================================================
-            publishMainApp({ source, app, name: 'client', plist: PLIST, binary });
+            publishMainApp({ source, app, name: 'client', plist: PLIST });
 
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(fs.lstatSync(binary).isSymbolicLink()).toBe(false);
-            expect(fs.readFileSync(binary).equals(fs.readFileSync(source))).toBe(true);
+            expect(fs.readdirSync(path.dirname(executable))).toEqual(['client']);
         } finally { fs.rmSync(root, { recursive: true, force: true }); }
     });
-
     it('removes Neutralino runtime leftovers that prevent the bundle from being signed', () => {
         // ============================================================================
         // ARRANGE
@@ -115,7 +115,7 @@ describe.skipIf(process.platform !== 'darwin')('Mac main app publication', () =>
             // ============================================================================
             // ACT
             // ============================================================================
-            publishMainApp({ source, app, name: 'client', plist: PLIST, binary });
+            publishMainApp({ source, app, name: 'client', plist: PLIST });
 
             // ============================================================================
             // ASSERT
@@ -134,7 +134,7 @@ describe.skipIf(process.platform !== 'darwin')('Mac main app publication', () =>
             // ============================================================================
             // ACT
             // ============================================================================
-            const publish = () => publishMainApp({ source, app, name: 'client', plist: PLIST, binary, codesign: '/usr/bin/false' });
+            const publish = () => publishMainApp({ source, app, name: 'client', plist: PLIST, codesign: '/usr/bin/false' });
 
             // ============================================================================
             // ASSERT

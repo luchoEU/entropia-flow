@@ -5818,36 +5818,3 @@ test('keeps calculation session state only while its overlay is open', async () 
     expect(saved.get('one').state.sessionValue).toBeUndefined()
     expect(api.saveOverlay).not.toHaveBeenCalled()
 })
-
-test('a prepared overlay gets data without being saved until it is registered', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const api = new MockApiStorage() as any
-    const saved: string[] = []
-    api.loadItemsMock.mockResolvedValue({ map: {} })
-    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { ready: 'yes' };" } }, modules: [] })
-    api.loadOverlay = async () => undefined
-    api.saveOverlay = async (id: string) => { saved.push(id) }
-    const builder = new StreamDataBuilder(api) as any
-    builder.directEvaluation = true
-    await builder.updateState('stream')
-    const data = async () => (await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))).renderData.layoutData['overlay:spare']
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    await builder.prepareOverlay('spare', 'demo')
-    const prepared = await data()
-    const savedWhilePrepared = [...saved]
-    await builder.registerOverlay('spare', 'demo')
-    const savedWhenShown = [...saved]
-    await builder.prepareOverlay('discarded', 'demo')
-    builder.unregisterOverlay('discarded')
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect(prepared.ready).toBe('yes')
-    expect(savedWhilePrepared).toEqual([])
-    expect(savedWhenShown).toEqual(['spare'])
-    expect(builder._overlayInstances.discarded).toBeUndefined()
-})

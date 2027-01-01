@@ -29,7 +29,7 @@ describe('Windows edge resize', () => {
             open: async () => { opened++; },
             request: (action: string, data?: Record<string, unknown>) => { requests.push([action, data]); return new Promise<void>(resolve => release = resolve); },
             close: () => {},
-        }), active => changes.push(active), 42);
+        }), active => changes.push(active), async () => 42);
         // ============================================================================
         // ACT
         // ============================================================================
@@ -44,7 +44,7 @@ describe('Windows edge resize', () => {
         // ============================================================================
         expect(whileHeld).toEqual([true]);
         expect(changes).toEqual([true, false]);
-        expect(requests).toEqual([['window-resize-drag', { pid: 42, edges: 'se', lockAspect: true }]]);
+        expect(requests).toEqual([['window-resize-drag', { window: 42, edges: 'se', lockAspect: true }]]);
         expect(opened).toBe(1);
     });
 
@@ -54,7 +54,7 @@ describe('Windows edge resize', () => {
         // ============================================================================
         const changes: boolean[] = [];
         let created = 0;
-        const gesture = new WindowsResizeGesture(() => { created++; return { open: async () => { throw new Error('offline'); }, request: async () => undefined, close: () => {} }; }, active => changes.push(active), 42);
+        const gesture = new WindowsResizeGesture(() => { created++; return { open: async () => { throw new Error('offline'); }, request: async () => undefined, close: () => {} }; }, active => changes.push(active), async () => 42);
         // ============================================================================
         // ACT
         // ============================================================================

@@ -11,7 +11,7 @@ function legacyClientRunning(legacy) {
     const result = spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' });
     if (result.error || result.status !== 0) throw new Error('Could not check whether the old Mac client is running');
     return result.stdout.split('\n').some(command => command.includes(legacy) &&
-        (command.includes('neutralino-mac_') || command.includes('EntropiaFlowClient-relay') || command.includes('AccountLogin.app/')));
+        (command.includes('neutralino-mac_') || command.includes('/EntropiaFlowClient ') || command.includes('EntropiaFlowClient-relay') || command.includes('AccountLogin.app/')));
 }
 
 /** Copy user data once, with an explicit conflict check and no changes to the source. */
@@ -99,7 +99,7 @@ function migrateAppStorage(home, output, isRunning = legacyClientRunning) {
     } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
-/** Publish a verified copy before linking Neutralino's runtime storage to Documents. */
+/** Publish a verified copy before linking the runtime storage to Documents. */
 function migrateDocumentsStorage(home, output, isRunning = legacyClientRunning) {
     const root = path.join(home, 'Documents', 'Entropia Flow');
     const destination = path.join(root, 'storage');
@@ -156,13 +156,4 @@ function migrateDocumentsStorage(home, output, isRunning = legacyClientRunning) 
     } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
-function macRuntimeConfig(source, applicationId = 'com.entropia.flow.macdev') {
-    return {
-        ...source,
-        applicationId,
-        url: '/mac-dev.html',
-        modes: { ...source.modes, window: { ...source.modes.window, hidden: true, title: 'Entropia Flow', exitProcessOnClose: false } },
-    };
-}
-
-module.exports = { runtimePath, legacyClientRunning, migrateRuntime, migrateDocumentsStorage, migrateAppStorage, macRuntimeConfig };
+module.exports = { runtimePath, legacyClientRunning, migrateRuntime, migrateDocumentsStorage, migrateAppStorage };

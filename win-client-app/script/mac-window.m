@@ -1,5 +1,4 @@
 #import <AppKit/AppKit.h>
-#import "mac-bundle.h"
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 #include <unistd.h>
@@ -26,9 +25,6 @@ NSRect FlowFitFrame(NSRect frame, NSArray<NSValue *> *screens) {
     return frame;
 }
 
-BOOL FlowIsBackgroundWindow(NSString *bundle, NSString *title, BOOL hasWebView) {
-    return hasWebView && FlowIsMainBundle(bundle) && [title isEqualToString:@"Entropia Flow"];
-}
 BOOL FlowCanToggleStyle(NSWindowStyleMask style) { return (style & NSWindowStyleMaskResizable) != 0; }
 BOOL FlowCanConstrainStyle(NSWindowStyleMask style) { return (style & (NSWindowStyleMaskTitled | NSWindowStyleMaskResizable)) != 0; }
 BOOL FlowShouldClearSavedFrame(BOOL inLiveResize, BOOL adjusting) { return inLiveResize && !adjusting; }
@@ -73,12 +69,6 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     if (!message.frameInfo.mainFrame) return;
     NSWindow *window = message.webView.window;
     if (!window) return;
-    if ([message.name isEqualToString:@"flowCloseStalledOverlay"]) {
-        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
-        if (!FlowIsOverlayBundle(bundle) || ![message.webView.URL.path isEqualToString:@"/streamView.html"] || ![message.body isEqual:@"close"]) return;
-        [window orderOut:nil];
-        _exit(0);
-    }
     if ([message.name isEqualToString:@"flowCaptureOverlay"]) {
         NSString *token = [message.body isKindOfClass:NSString.class] ? message.body : nil;
         NSUUID *uuid = token ? [[NSUUID alloc] initWithUUIDString:token] : nil;
@@ -146,27 +136,8 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowResizeFromTopLeft"];
     [configuration.userContentController removeScriptMessageHandlerForName:@"flowCaptureOverlay"];
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowCaptureOverlay"];
-    [configuration.userContentController removeScriptMessageHandlerForName:@"flowCloseStalledOverlay"];
-    [configuration.userContentController addScriptMessageHandler:handler name:@"flowCloseStalledOverlay"];
     return [self flow_initWithFrame:frame configuration:configuration];
 }
-@end
-
-static BOOL FlowContainsWebView(NSView *view) {
-    if ([view isKindOfClass:WKWebView.class]) return YES;
-    for (NSView *child in view.subviews) if (FlowContainsWebView(child)) return YES;
-    return NO;
-}
-@interface NSWindow (FlowBackground)
-- (void)flow_orderFront:(id)sender;
-- (void)flow_makeKeyAndOrderFront:(id)sender;
-- (void)flow_orderFrontRegardless;
-@end
-@implementation NSWindow (FlowBackground)
-- (BOOL)flow_isBackgroundWindow { return FlowIsBackgroundWindow(NSBundle.mainBundle.bundleIdentifier, self.title, FlowContainsWebView(self.contentView)); }
-- (void)flow_orderFront:(id)sender { if (![self flow_isBackgroundWindow]) [self flow_orderFront:sender]; }
-- (void)flow_makeKeyAndOrderFront:(id)sender { if (![self flow_isBackgroundWindow]) [self flow_makeKeyAndOrderFront:sender]; }
-- (void)flow_orderFrontRegardless { if (![self flow_isBackgroundWindow]) [self flow_orderFrontRegardless]; }
 @end
 
 @interface NSWindow (FlowBounds)
@@ -304,64 +275,7 @@ void FlowSetFullFrame(NSWindow *window) {
 }
 @end
 
-// A spare window belongs to a hidden application until the page releases it by
-// setting a marker title. Neutralino orders windows front even when hidden.
-static BOOL flowSpareHeld;
-static id flowSpareActivity;
-static void (*originalSetTitle)(id, SEL, NSString *);
-static BOOL (*originalSetPolicy)(id, SEL, NSApplicationActivationPolicy);
-static void (*originalOrderFront)(id, SEL, id);
-static void (*originalMakeKey)(id, SEL, id);
-static void (*originalRegardless)(id, SEL);
-static BOOL flowSetPolicy(id app, SEL selector, NSApplicationActivationPolicy policy) {
-    return originalSetPolicy(app, selector, flowSpareHeld ? NSApplicationActivationPolicyAccessory : policy);
-}
-static void flowSpareOrderFront(id window, SEL selector, id sender) { if (!flowSpareHeld) originalOrderFront(window, selector, sender); }
-static void flowSpareMakeKey(id window, SEL selector, id sender) { if (!flowSpareHeld) originalMakeKey(window, selector, sender); }
-static void flowSpareRegardless(id window, SEL selector) { if (!flowSpareHeld) originalRegardless(window, selector); }
-static void flowSetTitle(id window, SEL selector, NSString *title) {
-    if (flowSpareHeld && [title isEqualToString:@"Entropia Flow Spare Show"]) {
-        flowSpareHeld = NO;
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        [NSApp activateIgnoringOtherApps:YES];
-        if (flowSpareActivity) [NSProcessInfo.processInfo endActivity:flowSpareActivity];
-        flowSpareActivity = nil;
-        return;
-    }
-    originalSetTitle(window, selector, title);
-}
-BOOL FlowIsSpareArguments(NSArray<NSString *> *arguments) {
-    for (NSString *argument in arguments) if ([argument hasPrefix:@"--url="] && [argument hasSuffix:@"&spare=1"]) return YES;
-    return NO;
-}
-static IMP flowReplace(Class type, SEL selector, IMP replacement) {
-    Method method = class_getInstanceMethod(type, selector);
-    IMP original = method_getImplementation(method);
-    // Adds to the subclass when the method is inherited, leaving the superclass alone.
-    class_replaceMethod(type, selector, replacement, method_getTypeEncoding(method));
-    return original;
-}
-static void flowHoldSpare(void) {
-    flowSpareHeld = YES;
-    originalSetPolicy = (BOOL (*)(id, SEL, NSApplicationActivationPolicy))flowReplace(NSApplication.class, @selector(setActivationPolicy:), (IMP)flowSetPolicy);
-    originalSetTitle = (void (*)(id, SEL, NSString *))flowReplace(NSWindow.class, @selector(setTitle:), (IMP)flowSetTitle);
-    originalOrderFront = (void (*)(id, SEL, id))flowReplace(NSWindow.class, @selector(orderFront:), (IMP)flowSpareOrderFront);
-    originalMakeKey = (void (*)(id, SEL, id))flowReplace(NSWindow.class, @selector(makeKeyAndOrderFront:), (IMP)flowSpareMakeKey);
-    originalRegardless = (void (*)(id, SEL))flowReplace(NSWindow.class, @selector(orderFrontRegardless), (IMP)flowSpareRegardless);
-    // Keeps App Nap from delaying the request to appear.
-    flowSpareActivity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Spare window"];
-}
-
-__attribute__((constructor)) static void flowWindowStart(void) {
-    if (FlowIsSpareArguments(NSProcessInfo.processInfo.arguments)) flowHoldSpare();
-    if (FlowIsMainBundle(NSBundle.mainBundle.bundleIdentifier)) {
-        for (NSArray<NSString *> *pair in @[@[@"orderFront:", @"flow_orderFront:"], @[@"makeKeyAndOrderFront:", @"flow_makeKeyAndOrderFront:"], @[@"orderFrontRegardless", @"flow_orderFrontRegardless"]]) {
-            Method original = class_getInstanceMethod(NSWindow.class, NSSelectorFromString(pair[0]));
-            Method replacement = class_getInstanceMethod(NSWindow.class, NSSelectorFromString(pair[1]));
-            if (original && replacement) method_exchangeImplementations(original, replacement);
-        }
-    }
-
+void flow_mac_window_start(void) {
     Method webInit = class_getInstanceMethod(WKWebView.class, @selector(initWithFrame:configuration:));
     Method flowWebInit = class_getInstanceMethod(WKWebView.class, @selector(flow_initWithFrame:configuration:));
     method_exchangeImplementations(webInit, flowWebInit);
